@@ -75,7 +75,7 @@ serde_json = "1.0.154"
 url = "2.5"
 uuid = { version = "1.29.0", default-features = false }
 # postgres-types only wires jiff 0.2 today; bump when with-jiff-1 lands.
-jiff = { version = "0.2", default-features = false, features = ["std"] }
+jiff = { version = "1.0", default-features = false, features = ["std"] }
 rust_decimal = { version = "1.43.0", default-features = false, features = ["db-tokio-postgres"] }
 
 # Utilities
