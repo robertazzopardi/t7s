@@ -35,12 +35,12 @@ use tokio::{
 #[cfg(unix)]
 use crate::hooks::HookSocket;
 use crate::{
+    event_handlers::Pending,
     keymap::SPEC,
     manifest,
     mux::SessionMux,
     new_session::NewSessionModal,
     session::SessionRow,
-    sessions::Pending,
 };
 
 pub use crate::mux::BackgroundEvent;

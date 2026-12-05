@@ -16,14 +16,6 @@ use crate::{
     status::Status,
 };
 
-/// What a pending confirm dialog will act on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pending {
-    Kill(SessionId),
-    Forget(SessionId),
-    Quit,
-}
-
 impl App {
     pub(crate) fn session_mut(
         &mut self,

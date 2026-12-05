@@ -16,9 +16,16 @@ use crate::{
     keys::{encode, encode_paste},
     new_session::NewSessionModal,
     pty::{Pty, SessionId},
-    sessions::Pending,
     status::Status,
 };
+
+/// What a pending confirm dialog will act on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pending {
+    Kill(SessionId),
+    Forget(SessionId),
+    Quit,
+}
 
 impl App {
     pub fn on_key_event(&mut self, key: KeyEvent) {
