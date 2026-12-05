@@ -462,4 +462,45 @@ mod tests {
         names.sort();
         assert_eq!(names, ["A", "B"]);
     }
+
+    #[test]
+    fn create_rejects_name_claimed_by_adopted_repo_entry() {
+        let (home, repo) =
+            (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        assert!(
+            Command::new("git")
+                .args(["init", "-q"])
+                .arg(repo.path())
+                .status()
+                .unwrap()
+                .success()
+        );
+        let r = manifest::repo_root(repo.path()).unwrap();
+        manifest::save(
+            &[Entry {
+                name: "taken".into(),
+                agent: "claude".into(),
+                dir: r.clone(),
+                repo: Some(r.clone()),
+                created: None,
+                ended: None,
+                exit_code: None,
+            }],
+            home.path(),
+        )
+        .unwrap();
+
+        let mut app = App::new();
+        app.mux.state_home = Some(home.path().into());
+        let agent = profile("claude").unwrap();
+        assert!(
+            !app.create_session("taken", agent, &r),
+            "must not spawn a second session with an adopted name"
+        );
+        let [s] = app.mux.sessions_by_id.as_slice() else {
+            panic!("expected one adopted session");
+        };
+        assert_eq!(s.name, "taken");
+        assert!(s.pty.is_none());
+    }
 }

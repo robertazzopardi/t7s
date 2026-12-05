@@ -110,20 +110,26 @@ impl SessionMux {
         if name.is_empty() {
             return Err("name must not be empty".into());
         }
-        if self.sessions_by_id.iter().any(|s| s.name == name)
-            || self.orphans.iter().any(|o| o.name == name)
-        {
-            return Err(format!("name `{name}` is already in use"));
-        }
         if !dir.is_dir() {
             return Err(format!(
                 "directory `{}` does not exist",
                 dir.display()
             ));
         }
+        let name_taken = |m: &Self| {
+            m.sessions_by_id.iter().any(|s| s.name == name)
+                || m.orphans.iter().any(|o| o.name == name)
+        };
+        if name_taken(self) {
+            return Err(format!("name `{name}` is already in use"));
+        }
         let repo = manifest::repo_root(dir);
         if let Some(r) = &repo {
             let _ = self.adopt_repo(r);
+            // Adopt can load a row with this name from the repo manifest.
+            if name_taken(self) {
+                return Err(format!("name `{name}` is already in use"));
+            }
         }
         let id = self.next_id;
         let pty =
