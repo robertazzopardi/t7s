@@ -20,6 +20,42 @@ pub enum Route {
     Ignore,
 }
 
+/// How digit keys map to 1-based session focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DigitPolicy {
+    /// Sessions list: plain or Ctrl `1..=9`.
+    Sessions,
+    /// Agent view: Ctrl only; without kitty enhancement, `4/6/7` are not focus.
+    Agent { enhanced: bool },
+}
+
+/// 1-based session number from a digit key, or `None` if this policy ignores it.
+#[must_use]
+pub fn digit_focus(key: KeyEvent, policy: DigitPolicy) -> Option<usize> {
+    if key.kind != KeyEventKind::Press {
+        return None;
+    }
+    let KeyCode::Char(c) = key.code else {
+        return None;
+    };
+    let n = c.to_digit(10).filter(|d| *d >= 1)?;
+    let n = usize::try_from(n).ok()?;
+    match policy {
+        DigitPolicy::Sessions => {
+            matches!(
+                key.modifiers,
+                KeyModifiers::NONE | KeyModifiers::CONTROL
+            )
+            .then_some(n)
+        }
+        DigitPolicy::Agent { enhanced } => {
+            (key.modifiers == KeyModifiers::CONTROL
+                && (enhanced || !matches!(c, '4' | '6' | '7')))
+            .then_some(n)
+        }
+    }
+}
+
 /// Route one key.
 ///
 /// `exited` is true when the focused agent is gone, so Esc has no one to
@@ -42,12 +78,7 @@ pub fn route(key: KeyEvent, exited: bool, enhanced: bool) -> Route {
     if !enhanced && chord == (KeyCode::Char('5'), KeyModifiers::CONTROL) {
         return Route::App(AppAction::Sessions);
     }
-    if key.modifiers == KeyModifiers::CONTROL
-        && let KeyCode::Char(c) = key.code
-        && let Some(n) = c.to_digit(10).filter(|d| *d >= 1)
-        && let Ok(n) = usize::try_from(n)
-        && (enhanced || !matches!(c, '4' | '6' | '7'))
-    {
+    if let Some(n) = digit_focus(key, DigitPolicy::Agent { enhanced }) {
         return Route::App(AppAction::Focus(n));
     }
     Route::Agent(key)
@@ -124,5 +155,34 @@ mod tests {
         assert_eq!(route(k, false, true), Route::Ignore);
         k.kind = KeyEventKind::Repeat;
         assert_eq!(route(k, false, true), Route::Ignore);
+    }
+
+    #[test]
+    fn digit_focus_sessions_plain_and_ctrl() {
+        assert_eq!(
+            digit_focus(
+                press(KeyCode::Char('3'), KeyModifiers::NONE),
+                DigitPolicy::Sessions
+            ),
+            Some(3)
+        );
+        assert_eq!(digit_focus(ctrl('3'), DigitPolicy::Sessions), Some(3));
+    }
+
+    #[test]
+    fn digit_focus_agent_legacy_blocks_4_6_7() {
+        assert_eq!(
+            digit_focus(ctrl('4'), DigitPolicy::Agent { enhanced: false }),
+            None
+        );
+        assert_eq!(
+            digit_focus(ctrl('4'), DigitPolicy::Agent { enhanced: true }),
+            Some(4)
+        );
+        // Back is route's job; digit_focus still returns Some(5).
+        assert_eq!(
+            digit_focus(ctrl('5'), DigitPolicy::Agent { enhanced: false }),
+            Some(5)
+        );
     }
 }

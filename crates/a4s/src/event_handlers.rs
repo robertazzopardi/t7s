@@ -1,6 +1,4 @@
-use crossterm::event::{
-    KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEvent, MouseEventKind,
-};
+use crossterm::event::{KeyEvent, KeyEventKind, MouseEvent, MouseEventKind};
 use k9tui::{
     event::is_ctrl_c,
     keymap::plain,
@@ -13,7 +11,7 @@ use k9tui::{
 
 use crate::{
     app::{App, View},
-    chords::{self, AppAction, Route},
+    chords::{self, AppAction, DigitPolicy, Route},
     defaults::QUIT,
     keys::{encode, encode_paste},
     new_session::NewSessionModal,
@@ -158,13 +156,8 @@ impl App {
             return;
         }
         // Plain or Ctrl, as the top bar advertises `Ctrl+N`.
-        if let KeyCode::Char(c @ '1'..='9') = key.code
-            && matches!(
-                key.modifiers,
-                KeyModifiers::NONE | KeyModifiers::CONTROL
-            )
-        {
-            self.focus_nth(c.to_digit(10).map_or(0, |d| d as usize));
+        if let Some(n) = chords::digit_focus(key, DigitPolicy::Sessions) {
+            self.focus_nth(n);
             return;
         }
         let screen = "sessions";
