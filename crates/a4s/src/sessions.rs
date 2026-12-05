@@ -121,6 +121,22 @@ impl App {
         })
     }
 
+    /// Resolve the launch command and spawn a PTY for `id`.
+    ///
+    /// `verb` is `"start"` or `"restart"` for IO error messages.
+    fn attach_pty(
+        &self,
+        id: SessionId,
+        agent: &AgentProfile,
+        dir: &Path,
+        resume: bool,
+        verb: &str,
+    ) -> Result<Pty, String> {
+        let cmd = launch_command(agent, resume)?;
+        self.spawn_pty(id, &cmd, dir)
+            .map_err(|e| format!("failed to {verb} {}: {e}", agent.name))
+    }
+
     /// Validate, spawn and focus a new session. On failure the reason goes
     /// to the status line, nothing is added, and `false` is returned.
     pub fn create_session(
@@ -153,21 +169,11 @@ impl App {
         if let Some(r) = &repo {
             self.adopt_repo(r);
         }
-        let cmd = match launch_command(profile, false) {
-            Ok(cmd) => cmd,
-            Err(e) => {
-                self.status_line.set_message(e);
-                return false;
-            }
-        };
         let id = self.next_id;
-        let pty = match self.spawn_pty(id, &cmd, dir) {
+        let pty = match self.attach_pty(id, profile, dir, false, "start") {
             Ok(pty) => pty,
             Err(e) => {
-                self.status_line.set_message(format!(
-                    "failed to start {}: {e}",
-                    profile.name
-                ));
+                self.status_line.set_message(e);
                 return false;
             }
         };
@@ -251,11 +257,7 @@ impl App {
                 .set_message("Only exited sessions can be restarted");
             return;
         }
-        let spawned = launch_command(agent, true).and_then(|cmd| {
-            self.spawn_pty(id, &cmd, &dir)
-                .map_err(|e| format!("failed to restart {}: {e}", agent.name))
-        });
-        match spawned {
+        match self.attach_pty(id, agent, &dir, true, "restart") {
             Ok(pty) => {
                 if let Some(s) = self.session_mut(id) {
                     s.pty = Some(pty);
