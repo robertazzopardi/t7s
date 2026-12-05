@@ -65,7 +65,7 @@ impl App {
     }
 
     fn scroll_focused(&mut self, f: impl FnOnce(usize) -> usize) {
-        let Some(id) = self.focused else {
+        let Some(id) = self.mux.focused else {
             return;
         };
         if let Some(p) = self.session_mut(id).and_then(|s| s.pty.as_ref()) {
@@ -78,7 +78,7 @@ impl App {
     /// Encode with the focused PTY's modes and write it; any input snaps
     /// the view back to the live screen.
     fn send_focused(&mut self, encode_with: impl FnOnce(&Pty) -> Vec<u8>) {
-        let Some(id) = self.focused else {
+        let Some(id) = self.mux.focused else {
             return;
         };
         self.scroll_focused(|_| 0);
@@ -96,6 +96,7 @@ impl App {
             self.scroll_focused(|_| 0);
         }
         let exited = self
+            .mux
             .focused
             .and_then(|id| self.session_mut(id))
             .is_none_or(|s| s.is_exited());
@@ -131,6 +132,7 @@ impl App {
     /// Quit, asking first when agents are still busy.
     fn request_quit(&mut self) {
         let busy = self
+            .mux
             .sessions_by_id
             .iter()
             .filter(|s| {
@@ -190,7 +192,7 @@ impl App {
     }
 
     fn selected_session(&self) -> Option<(SessionId, String, bool)> {
-        let s = self.sessions_by_id.get(self.selected_index()?)?;
+        let s = self.mux.sessions_by_id.get(self.selected_index()?)?;
         Some((s.id, s.name.clone(), s.is_exited()))
     }
 
@@ -198,7 +200,7 @@ impl App {
         let Some(i) = self.selected_index() else {
             return;
         };
-        let Some(s) = self.sessions_by_id.get(i) else {
+        let Some(s) = self.mux.sessions_by_id.get(i) else {
             return;
         };
         if s.is_exited() {
@@ -359,20 +361,20 @@ mod tests {
     fn create_adds_session_and_focuses_it() {
         let mut app = App::new();
         assert!(app.create_session("one", &SH, &tmp()));
-        assert_eq!(app.sessions_by_id.len(), 1);
+        assert_eq!(app.mux.sessions_by_id.len(), 1);
         assert_eq!(app.sessions.model.items.len(), 1);
         assert_eq!(app.view, View::Agent);
-        let id = app.sessions_by_id[0].id;
-        assert_eq!(app.focused, Some(id));
-        assert_eq!(app.recent, vec![id]);
-        assert!(app.sessions_by_id[0].pty.is_some());
+        let id = app.mux.sessions_by_id[0].id;
+        assert_eq!(app.mux.focused, Some(id));
+        assert_eq!(app.mux.recent, vec![id]);
+        assert!(app.mux.sessions_by_id[0].pty.is_some());
     }
 
     #[test]
     fn create_with_missing_binary_shows_error_and_adds_nothing() {
         let mut app = App::new();
         assert!(!app.create_session("x", &NO_SUCH, &tmp()));
-        assert_eq!(app.sessions_by_id.len(), 0);
+        assert_eq!(app.mux.sessions_by_id.len(), 0);
         assert_eq!(app.view, View::Sessions);
         assert_eq!(
             app.status_line.message(),
@@ -394,18 +396,18 @@ mod tests {
         let mut app = App::new();
         assert!(app.create_session("one", &SH, &tmp()));
         assert!(!app.create_session("one", &SH, &tmp()));
-        assert_eq!(app.sessions_by_id.len(), 1);
+        assert_eq!(app.mux.sessions_by_id.len(), 1);
         assert!(app.status_line.message().contains("already in use"));
         assert!(!app.create_session("  ", &SH, &tmp()));
         assert!(!app.create_session("two", &SH, &tmp().join("a4s-nope")));
-        assert_eq!(app.sessions_by_id.len(), 1);
+        assert_eq!(app.mux.sessions_by_id.len(), 1);
     }
 
     #[test]
     fn relative_dir_is_stored_absolute() {
         let mut app = App::new();
         assert!(app.create_session("one", &SH, Path::new(".")));
-        assert!(app.sessions_by_id[0].dir.is_absolute());
+        assert!(app.mux.sessions_by_id[0].dir.is_absolute());
     }
 
     #[test]
@@ -415,12 +417,12 @@ mod tests {
         app.view = View::Sessions;
         press(&mut app, KeyCode::Char('K'));
         assert!(app.confirm_dialog.is_some());
-        assert!(!app.sessions_by_id[0].is_exited(), "not before confirm");
+        assert!(!app.mux.sessions_by_id[0].is_exited(), "not before confirm");
         press(&mut app, KeyCode::Left); // select Yes
         press(&mut app, KeyCode::Enter);
         assert!(app.confirm_dialog.is_none());
-        assert_eq!(app.sessions_by_id[0].status.exit_code(), Some(KILLED_CODE));
-        assert!(app.sessions_by_id[0].pty.is_none());
+        assert_eq!(app.mux.sessions_by_id[0].status.exit_code(), Some(KILLED_CODE));
+        assert!(app.mux.sessions_by_id[0].pty.is_none());
         assert!(app.sessions.model.items[0].state.starts_with('✗'));
     }
 
@@ -431,7 +433,7 @@ mod tests {
         app.view = View::Sessions;
         press(&mut app, KeyCode::Char('K'));
         press(&mut app, KeyCode::Enter); // default is No
-        assert!(!app.sessions_by_id[0].is_exited());
+        assert!(!app.mux.sessions_by_id[0].is_exited());
     }
 
     #[test]
@@ -442,27 +444,27 @@ mod tests {
         press(&mut app, KeyCode::Char('F'));
         assert!(app.confirm_dialog.is_none());
         assert!(app.status_line.message().contains("Kill one"));
-        let id = app.sessions_by_id[0].id;
+        let id = app.mux.sessions_by_id[0].id;
         app.kill_session(id);
         press(&mut app, KeyCode::Char('F'));
         assert!(app.confirm_dialog.is_some());
         press(&mut app, KeyCode::Left);
         press(&mut app, KeyCode::Enter);
-        assert_eq!(app.sessions_by_id.len(), 0);
+        assert_eq!(app.mux.sessions_by_id.len(), 0);
         assert_eq!(app.sessions.model.items.len(), 0);
-        assert_eq!(app.recent.len(), 0);
+        assert_eq!(app.mux.recent.len(), 0);
     }
 
     #[test]
     fn restart_only_when_exited_and_resets_status() {
         let mut app = App::new();
         app.create_session("one", &SH, &tmp());
-        let id = app.sessions_by_id[0].id;
+        let id = app.mux.sessions_by_id[0].id;
         app.restart_session(id);
         assert!(app.status_line.message().contains("exited"));
         app.kill_session(id);
         app.restart_session(id);
-        let s = &app.sessions_by_id[0];
+        let s = &app.mux.sessions_by_id[0];
         assert!(s.pty.is_some());
         assert_eq!(s.status.status(), Status::Idle);
         assert_eq!(s.id, id);
@@ -472,10 +474,10 @@ mod tests {
     fn keys_to_exited_session_are_dropped() {
         let mut app = App::new();
         assert!(app.create_session("one", &EXIT3, &tmp()));
-        let id = app.sessions_by_id[0].id;
+        let id = app.mux.sessions_by_id[0].id;
         wait_exited(&mut app, id);
-        assert_eq!(app.sessions_by_id[0].status.exit_code(), Some(3));
-        assert!(app.sessions_by_id[0].pty.is_some(), "last screen kept");
+        assert_eq!(app.mux.sessions_by_id[0].status.exit_code(), Some(3));
+        assert!(app.mux.sessions_by_id[0].pty.is_some(), "last screen kept");
         assert!(!app.send_to_session(id, b"hello\n"));
         app.kill_session(id);
         assert!(!app.send_to_session(id, b"hello\n"), "no pty");
@@ -486,7 +488,7 @@ mod tests {
     fn bell_only_for_background_session_turning_blocked() {
         let mut app = App::new();
         app.create_session("one", &SH, &tmp());
-        let id = app.sessions_by_id[0].id;
+        let id = app.mux.sessions_by_id[0].id;
         app.on_hook(id, Status::Blocked);
         assert_eq!(app.bells, 0, "focused session is on screen");
         app.on_hook(id, Status::Working);
@@ -501,7 +503,7 @@ mod tests {
     fn output_event_runs_observe() {
         let mut app = App::new();
         app.create_session("one", &SH, &tmp());
-        let id = app.sessions_by_id[0].id;
+        let id = app.mux.sessions_by_id[0].id;
         app.view = View::Sessions;
         app.session_mut(id)
             .unwrap()
@@ -512,12 +514,12 @@ mod tests {
             .unwrap();
         for _ in 0..100 {
             app.on_output(id);
-            if app.sessions_by_id[0].status.status() == Status::Blocked {
+            if app.mux.sessions_by_id[0].status.status() == Status::Blocked {
                 break;
             }
             sleep(Duration::from_millis(50));
         }
-        assert_eq!(app.sessions_by_id[0].status.status(), Status::Blocked);
+        assert_eq!(app.mux.sessions_by_id[0].status.status(), Status::Blocked);
         assert!(app.bells >= 1);
     }
 
@@ -564,7 +566,7 @@ mod tests {
     fn typed_keys_reach_focused_agent() {
         let mut app = App::new();
         app.create_session("one", &SH, &tmp());
-        let id = app.sessions_by_id[0].id;
+        let id = app.mux.sessions_by_id[0].id;
         type_str(&mut app, "echo $((20+22))");
         press(&mut app, KeyCode::Enter);
         wait_screen(&mut app, id, "\n42");
@@ -586,13 +588,13 @@ mod tests {
         let mut app = App::new();
         app.create_session("one", &SH, &tmp());
         app.create_session("two", &SH, &tmp());
-        let (a, b) = (app.sessions_by_id[0].id, app.sessions_by_id[1].id);
-        assert_eq!(app.focused, Some(b));
+        let (a, b) = (app.mux.sessions_by_id[0].id, app.mux.sessions_by_id[1].id);
+        assert_eq!(app.mux.focused, Some(b));
         ctrl(&mut app, '1');
-        assert_eq!(app.focused, Some(a));
-        assert_eq!(app.recent, vec![a, b]);
+        assert_eq!(app.mux.focused, Some(a));
+        assert_eq!(app.mux.recent, vec![a, b]);
         ctrl(&mut app, '9'); // no such session
-        assert_eq!(app.focused, Some(a));
+        assert_eq!(app.mux.focused, Some(a));
     }
 
     #[test]
@@ -614,7 +616,7 @@ mod tests {
     fn paste_is_forwarded() {
         let mut app = App::new();
         app.create_session("one", &SH, &tmp());
-        let id = app.sessions_by_id[0].id;
+        let id = app.mux.sessions_by_id[0].id;
         app.on_paste("echo $((20+24))\n");
         wait_screen(&mut app, id, "\n44");
     }
@@ -629,7 +631,7 @@ mod tests {
         // quit() marked "one" killed, so the busy check needs a fresh session.
         app.running = true;
         app.create_session("two", &SH, &tmp());
-        let id = app.sessions_by_id.last().unwrap().id;
+        let id = app.mux.sessions_by_id.last().unwrap().id;
         app.on_hook(id, Status::Working);
         ctrl(&mut app, 'q');
         assert!(app.running);
@@ -653,16 +655,16 @@ mod tests {
         };
         let mut app = App::new();
         app.create_session("one", &WORKER, &tmp());
-        let id = app.sessions_by_id[0].id;
+        let id = app.mux.sessions_by_id[0].id;
         let old = Instant::now().checked_sub(IDLE_AFTER * 2).unwrap();
         let mut tracker = StatusTracker::new(old);
         tracker.observe("WORK", &WORKER, old);
         assert_eq!(tracker.status(), Status::Working);
-        app.sessions_by_id[0].status = tracker;
+        app.mux.sessions_by_id[0].status = tracker;
         app.bg_tx.send(BackgroundEvent::Tick).unwrap();
         app.bg_tx.send(BackgroundEvent::Output(id)).unwrap();
         app.drain_background_events();
-        assert_eq!(app.sessions_by_id[0].status.status(), Status::Working);
+        assert_eq!(app.mux.sessions_by_id[0].status.status(), Status::Working);
     }
 
     #[test]
@@ -676,7 +678,7 @@ mod tests {
                 .into_iter()
                 .enumerate()
         {
-            app.sessions_by_id.push(Session {
+            app.mux.sessions_by_id.push(Session {
                 id: i as u64 + 1,
                 name: name.into(),
                 agent: &SH,
@@ -687,7 +689,7 @@ mod tests {
                 repo: None,
             });
         }
-        app.sessions_by_id[1]
+        app.mux.sessions_by_id[1]
             .status
             .exited(2, created + Duration::from_secs(60));
         app.refresh_table_at(now);

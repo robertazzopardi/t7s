@@ -1,12 +1,11 @@
 use core::time::Duration;
 use std::{
-    collections::HashSet,
     env,
     io::stdout,
     panic::{set_hook, take_hook},
     path::{Path, PathBuf},
     thread,
-    time::{Instant, SystemTime},
+    time::SystemTime,
 };
 
 use crossterm::{
@@ -36,15 +35,15 @@ use tokio::{
 #[cfg(unix)]
 use crate::hooks::HookSocket;
 use crate::{
-    agent::profile,
     keymap::SPEC,
-    manifest::{self, Entry},
+    manifest,
+    mux::SessionMux,
     new_session::NewSessionModal,
-    pty::SessionId,
-    session::{Session, SessionRow},
+    session::SessionRow,
     sessions::Pending,
-    status::{Status, StatusTracker},
 };
+
+pub use crate::mux::BackgroundEvent;
 
 pub const APP_NAME: &str = r"           _____
 _____     /  |  |  ______
@@ -56,16 +55,6 @@ _____     /  |  |  ______
 
 pub const PKG_NAME: &str = env!("CARGO_PKG_NAME");
 pub const PKG_VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// Update pushed from a background task into the app's event loop.
-pub enum BackgroundEvent {
-    /// Status reported by an agent hook (`a4s notify`).
-    Hook { id: SessionId, status: Status },
-    /// New output arrived on this session's PTY.
-    Output(SessionId),
-    /// Once a second: idle detection and exit polling.
-    Tick,
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum View {
@@ -82,26 +71,13 @@ pub struct App {
     pub(crate) status_line: StatusLine,
     pub(crate) confirm_dialog: Option<ConfirmDialog>,
     pub(crate) build_info: String,
-    /// Sessions in table order; position + 1 is the `#` and `Ctrl+N` number.
-    pub(crate) sessions_by_id: Vec<Session>,
-    /// Most recently focused first.
-    pub(crate) recent: Vec<SessionId>,
-    pub(crate) focused: Option<SessionId>,
-    pub(crate) next_id: SessionId,
+    pub(crate) mux: SessionMux,
     pub(crate) new_modal: Option<NewSessionModal>,
     pub(crate) pending: Option<Pending>,
     /// Default directory for new sessions.
     pub(crate) launch_dir: PathBuf,
     /// BELs sent for newly blocked background sessions.
     pub(crate) bells: u32,
-    /// Where manifests are saved; `None` turns persistence off (tests).
-    pub(crate) state_home: Option<PathBuf>,
-    /// Error from the latest save, reported on exit if quitting with it.
-    pub(crate) save_error: Option<String>,
-    /// Loaded entries with an unknown agent, re-saved untouched.
-    pub(crate) orphans: Vec<Entry>,
-    /// Repos whose manifest is already reflected in memory.
-    pub(crate) loaded_repos: HashSet<PathBuf>,
     pub(crate) bg_tx: UnboundedSender<BackgroundEvent>,
     pub(crate) bg_rx: UnboundedReceiver<BackgroundEvent>,
     /// Keeps the hook socket alive (and removes it on drop).
@@ -123,18 +99,11 @@ impl App {
             status_line: StatusLine::new(),
             confirm_dialog: None,
             build_info: format!("Name: {PKG_NAME}\nVersion: {PKG_VERSION}"),
-            sessions_by_id: Vec::new(),
-            recent: Vec::new(),
-            focused: None,
-            next_id: 1,
+            mux: SessionMux::new(),
             new_modal: None,
             pending: None,
             launch_dir: env::current_dir().unwrap_or_default(),
             bells: 0,
-            state_home: None,
-            save_error: None,
-            orphans: Vec::new(),
-            loaded_repos: HashSet::new(),
             bg_tx,
             bg_rx,
             #[cfg(unix)]
@@ -158,66 +127,17 @@ impl App {
 
     pub(crate) fn quit(&mut self) {
         // Live PTYs drop after this, so record them as killed before saving.
-        let now = SystemTime::now();
-        for s in &mut self.sessions_by_id {
-            s.mark_killed(now);
-        }
+        self.mux.mark_all_killed(SystemTime::now());
         self.persist();
         self.running = false;
     }
 
     /// Save every session's manifest entry; errors go to the status line.
     pub(crate) fn persist(&mut self) {
-        let Some(home) = &self.state_home else { return };
-        let entries: Vec<Entry> = self
-            .sessions_by_id
-            .iter()
-            .map(|s| Entry {
-                name: s.name.clone(),
-                agent: s.agent.name.to_string(),
-                dir: s.dir.clone(),
-                repo: s.repo.clone(),
-                created: Some(s.created),
-                ended: s.status.ended(),
-                exit_code: s.status.exit_code(),
-            })
-            .chain(self.orphans.iter().cloned())
-            .collect();
-        self.save_error = manifest::save(&entries, home)
-            .err()
-            .map(|e| format!("could not save sessions: {e}"));
-        if let Some(e) = &self.save_error {
+        self.mux.persist();
+        if let Some(e) = &self.mux.save_error {
             self.status_line.set_message(e.clone());
         }
-    }
-
-    /// Turn saved entries into exited sessions; unknown agents become
-    /// orphans. Returns the names of the orphaned ones.
-    fn add_entries(&mut self, entries: Vec<Entry>) -> Vec<String> {
-        let mut unknown = Vec::new();
-        for e in entries {
-            let Some(agent) = profile(&e.agent) else {
-                unknown.push(e.name.clone());
-                self.orphans.push(e);
-                continue;
-            };
-            let now = SystemTime::now();
-            let created = e.created.unwrap_or(now);
-            let mut status = StatusTracker::new(Instant::now());
-            status.exited(e.exit_code.unwrap_or(0), e.ended.unwrap_or(now));
-            self.sessions_by_id.push(Session {
-                id: self.next_id,
-                name: e.name,
-                agent,
-                dir: e.dir,
-                pty: None,
-                status,
-                created,
-                repo: e.repo,
-            });
-            self.next_id += 1;
-        }
-        unknown
     }
 
     fn report_load(&mut self, mut notes: Vec<String>, unknown: &[String]) {
@@ -233,38 +153,9 @@ impl App {
     }
 
     pub(crate) fn load_sessions(&mut self, home: &Path) {
-        let loaded = manifest::load(home);
-        self.loaded_repos.extend(loaded.repos);
-        let unknown = self.add_entries(loaded.entries);
-        self.report_load(loaded.warnings, &unknown);
+        let (warnings, unknown) = self.mux.load(home);
+        self.report_load(warnings, &unknown);
         self.refresh_table();
-    }
-
-    /// Before a repo's manifest is first written, pull in its existing
-    /// entries (the global file may have been bad, so it was never loaded)
-    /// so saving cannot drop them.
-    pub(crate) fn adopt_repo(&mut self, repo: &Path) {
-        let Some(home) = self.state_home.clone() else {
-            return;
-        };
-        if self.loaded_repos.contains(repo) {
-            return;
-        }
-        let mut warnings = Vec::new();
-        if let Some(entries) = manifest::load_repo(repo, &home, &mut warnings) {
-            let fresh = entries
-                .into_iter()
-                .filter(|e| {
-                    !self.sessions_by_id.iter().any(|s| s.name == e.name)
-                        && !self.orphans.iter().any(|o| o.name == e.name)
-                })
-                .collect();
-            let unknown = self.add_entries(fresh);
-            self.report_load(warnings, &unknown);
-            self.loaded_repos.insert(repo.to_path_buf());
-        } else {
-            self.report_load(warnings, &[]);
-        }
     }
 
     /// Run the application's main loop.
@@ -280,7 +171,7 @@ impl App {
             terminal.draw(|frame| self.render(frame))?;
             self.poll_terminal_event()?;
         }
-        self.save_error.take().map_or(Ok(()), |e| Err(err(e)))
+        self.mux.save_error.take().map_or(Ok(()), |e| Err(err(e)))
     }
 
     pub(crate) fn drain_background_events(&mut self) {
@@ -345,7 +236,7 @@ impl TuiApp for App {
         app.config = config;
         let home = manifest::state_home();
         app.load_sessions(&home);
-        app.state_home = Some(home);
+        app.mux.state_home = Some(home);
         Ok(app)
     }
 
@@ -425,7 +316,11 @@ mod tests {
     use std::{fs, process::Command, slice};
 
     use super::*;
-    use crate::{agent::AgentProfile, defaults::KILLED_CODE};
+    use crate::{
+        agent::{profile, AgentProfile},
+        defaults::KILLED_CODE,
+        manifest::Entry,
+    };
 
     fn at(secs: u64) -> SystemTime {
         SystemTime::UNIX_EPOCH + Duration::from_secs(secs)
@@ -447,12 +342,12 @@ mod tests {
 
         let mut app = App::new();
         app.load_sessions(home.path());
-        let s = app.sessions_by_id.first().unwrap();
+        let s = app.mux.sessions_by_id.first().unwrap();
         assert_eq!(s.created, at(1_000_000));
         assert_eq!(s.status.ended(), Some(at(1_000_500)));
         assert_eq!(s.status.exit_code(), Some(127));
 
-        app.state_home = Some(home.path().into());
+        app.mux.state_home = Some(home.path().into());
         app.persist();
         assert_eq!(manifest::load(home.path()).entries, vec![saved]);
     }
@@ -475,15 +370,15 @@ mod tests {
 
         let mut app = App::new();
         app.load_sessions(home.path());
-        assert_eq!(app.sessions_by_id.len(), 1);
+        assert_eq!(app.mux.sessions_by_id.len(), 1);
         assert!(
-            app.sessions_by_id
+            app.mux.sessions_by_id
                 .iter()
                 .all(|s| s.is_exited() && s.pty.is_none())
         );
-        assert_eq!(app.orphans, vec![entry("b", "nope")]);
+        assert_eq!(app.mux.orphans, vec![entry("b", "nope")]);
 
-        app.state_home = Some(home.path().into());
+        app.mux.state_home = Some(home.path().into());
         app.persist();
         let mut got = manifest::load(home.path()).entries;
         got.sort_by(|x, y| x.name.cmp(&y.name));
@@ -501,7 +396,7 @@ mod tests {
         };
         let home = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.state_home = Some(home.path().into());
+        app.mux.state_home = Some(home.path().into());
         assert!(app.create_session("live", &SLEEP, home.path()));
         app.quit();
         let entries = manifest::load(home.path()).entries;
@@ -515,7 +410,7 @@ mod tests {
     #[test]
     fn new_session_cannot_reuse_orphan_name() {
         let mut app = App::new();
-        app.orphans.push(Entry {
+        app.mux.orphans.push(Entry {
             name: "ghost".into(),
             agent: "nope".into(),
             dir: "/".into(),
@@ -526,7 +421,7 @@ mod tests {
         });
         let agent = profile("claude").unwrap();
         assert!(!app.create_session("ghost", agent, Path::new("/")));
-        assert!(app.sessions_by_id.is_empty());
+        assert!(app.mux.sessions_by_id.is_empty());
     }
 
     #[test]
@@ -557,10 +452,11 @@ mod tests {
 
         let mut app = App::new();
         app.load_sessions(home.path());
-        assert!(app.sessions_by_id.is_empty());
-        app.state_home = Some(home.path().into());
-        app.adopt_repo(&r);
-        let _ = app.add_entries(vec![entry("B")]);
+        assert!(app.mux.sessions_by_id.is_empty());
+        app.mux.state_home = Some(home.path().into());
+        let (warnings, unknown) = app.mux.adopt_repo(&r);
+        app.report_load(warnings, &unknown);
+        let _ = app.mux.add_entries(vec![entry("B")]);
         app.persist();
         let mut names: Vec<_> = manifest::load(home.path())
             .entries

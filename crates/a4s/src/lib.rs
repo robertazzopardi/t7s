@@ -10,6 +10,7 @@ pub mod hooks;
 pub mod keymap;
 pub mod keys;
 pub mod manifest;
+pub mod mux;
 pub mod new_session;
 pub mod pty;
 pub mod rendering;

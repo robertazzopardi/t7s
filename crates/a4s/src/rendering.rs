@@ -34,10 +34,11 @@ pub(crate) fn fit_pty(pty: &mut Pty, inner: Rect) -> bool {
 impl App {
     /// Top bar entries for the most recently focused sessions.
     fn recent_hotkeys(&self) -> Vec<Hotkey> {
-        self.recent
+        self.mux.recent
             .iter()
             .filter_map(|id| {
                 let (i, s) = self
+                    .mux
                     .sessions_by_id
                     .iter()
                     .enumerate()
@@ -69,7 +70,7 @@ impl App {
         let footer_area = layout.get(2).copied().unwrap_or_default();
 
         // Read the sessions, not the table: the table is stale outside the sessions view.
-        let n = self.sessions_by_id.len();
+        let n = self.mux.sessions_by_id.len();
         let hotkeys = self.config.bar(if self.view == View::Agent {
             "agent"
         } else {
@@ -94,7 +95,7 @@ impl App {
             top_area,
         );
 
-        let agent = match (self.view, self.focused) {
+        let agent = match (self.view, self.mux.focused) {
             (View::Agent, Some(id)) => self.session_mut(id),
             _ => None,
         };
@@ -207,7 +208,7 @@ mod tests {
     fn zero_area_does_not_resize() {
         let mut app = App::new();
         app.create_session("one", &SLEEP, &temp_dir());
-        let pty = app.sessions_by_id[0].pty.as_mut().unwrap();
+        let pty = app.mux.sessions_by_id[0].pty.as_mut().unwrap();
         let before = pty.screen().screen().size();
         assert!(!fit_pty(pty, Rect::new(0, 0, 0, 5)));
         assert!(!fit_pty(pty, Rect::new(0, 0, 5, 0)));
@@ -221,7 +222,7 @@ mod tests {
         // A frame too short for any content must not panic or resize.
         let mut terminal = Terminal::new(TestBackend::new(100, 3)).unwrap();
         terminal.draw(|f| app.render(f)).unwrap();
-        let pty = app.sessions_by_id[0].pty.as_ref().unwrap();
+        let pty = app.mux.sessions_by_id[0].pty.as_ref().unwrap();
         assert_eq!(pty.screen().screen().size(), (7, 30));
     }
 
@@ -232,7 +233,7 @@ mod tests {
         app.create_session("one", &SLEEP, &temp_dir());
         let mut terminal = Terminal::new(TestBackend::new(60, 16)).unwrap();
         terminal.draw(|f| app.render(f)).unwrap();
-        app.sessions_by_id[0]
+        app.mux.sessions_by_id[0]
             .pty
             .as_ref()
             .unwrap()
@@ -247,7 +248,7 @@ mod tests {
         let mut app = App::new();
         app.build_info = String::new();
         for (i, name) in ["alpha", "beta", "gamma"].into_iter().enumerate() {
-            app.sessions_by_id.push(Session {
+            app.mux.sessions_by_id.push(Session {
                 id: i as u64 + 1,
                 name: name.into(),
                 agent: &SLEEP,
@@ -258,7 +259,7 @@ mod tests {
                 repo: None,
             });
         }
-        app.sessions_by_id[2]
+        app.mux.sessions_by_id[2]
             .status
             .exited(1, SystemTime::UNIX_EPOCH);
         app.focus_session(1);
