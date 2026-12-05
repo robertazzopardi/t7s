@@ -34,7 +34,8 @@ pub(crate) fn fit_pty(pty: &mut Pty, inner: Rect) -> bool {
 impl App {
     /// Top bar entries for the most recently focused sessions.
     fn recent_hotkeys(&self) -> Vec<Hotkey> {
-        self.mux.recent
+        self.mux
+            .recent
             .iter()
             .filter_map(|id| {
                 let (i, s) = self

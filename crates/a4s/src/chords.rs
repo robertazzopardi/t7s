@@ -42,17 +42,13 @@ pub fn digit_focus(key: KeyEvent, policy: DigitPolicy) -> Option<usize> {
     let n = usize::try_from(n).ok()?;
     match policy {
         DigitPolicy::Sessions => {
-            matches!(
-                key.modifiers,
-                KeyModifiers::NONE | KeyModifiers::CONTROL
-            )
-            .then_some(n)
+            matches!(key.modifiers, KeyModifiers::NONE | KeyModifiers::CONTROL)
+                .then_some(n)
         }
-        DigitPolicy::Agent { enhanced } => {
-            (key.modifiers == KeyModifiers::CONTROL
-                && (enhanced || !matches!(c, '4' | '6' | '7')))
-            .then_some(n)
-        }
+        DigitPolicy::Agent { enhanced } => (key.modifiers
+            == KeyModifiers::CONTROL
+            && (enhanced || !matches!(c, '4' | '6' | '7')))
+        .then_some(n),
     }
 }
 

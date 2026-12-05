@@ -428,7 +428,10 @@ mod tests {
         press(&mut app, KeyCode::Left); // select Yes
         press(&mut app, KeyCode::Enter);
         assert!(app.confirm_dialog.is_none());
-        assert_eq!(app.mux.sessions_by_id[0].status.exit_code(), Some(KILLED_CODE));
+        assert_eq!(
+            app.mux.sessions_by_id[0].status.exit_code(),
+            Some(KILLED_CODE)
+        );
         assert!(app.mux.sessions_by_id[0].pty.is_none());
         assert!(app.sessions.model.items[0].state.starts_with('✗'));
     }
@@ -595,7 +598,8 @@ mod tests {
         let mut app = App::new();
         app.create_session("one", &SH, &tmp());
         app.create_session("two", &SH, &tmp());
-        let (a, b) = (app.mux.sessions_by_id[0].id, app.mux.sessions_by_id[1].id);
+        let (a, b) =
+            (app.mux.sessions_by_id[0].id, app.mux.sessions_by_id[1].id);
         assert_eq!(app.mux.focused, Some(b));
         ctrl(&mut app, '1');
         assert_eq!(app.mux.focused, Some(a));

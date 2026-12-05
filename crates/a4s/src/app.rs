@@ -34,16 +34,11 @@ use tokio::{
 
 #[cfg(unix)]
 use crate::hooks::HookSocket;
-use crate::{
-    event_handlers::Pending,
-    keymap::SPEC,
-    manifest,
-    mux::SessionMux,
-    new_session::NewSessionModal,
-    session::SessionRow,
-};
-
 pub use crate::mux::BackgroundEvent;
+use crate::{
+    event_handlers::Pending, keymap::SPEC, manifest, mux::SessionMux,
+    new_session::NewSessionModal, session::SessionRow,
+};
 
 pub const APP_NAME: &str = r"           _____
 _____     /  |  |  ______
@@ -317,7 +312,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        agent::{profile, AgentProfile},
+        agent::{AgentProfile, profile},
         defaults::KILLED_CODE,
         manifest::Entry,
     };
@@ -372,7 +367,8 @@ mod tests {
         app.load_sessions(home.path());
         assert_eq!(app.mux.sessions_by_id.len(), 1);
         assert!(
-            app.mux.sessions_by_id
+            app.mux
+                .sessions_by_id
                 .iter()
                 .all(|s| s.is_exited() && s.pty.is_none())
         );

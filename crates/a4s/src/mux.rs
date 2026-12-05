@@ -2,8 +2,7 @@
 
 use std::{
     collections::HashSet,
-    env,
-    io,
+    env, io,
     path::{Path, PathBuf, absolute},
     time::{Instant, SystemTime},
 };
@@ -91,40 +90,10 @@ impl SessionMux {
         self.sessions_by_id.iter().find(|s| s.id == id)
     }
 
-    fn spawn_pty(
-        &self,
-        id: SessionId,
-        cmd: &[String],
-        dir: &Path,
-        socket: Option<&Path>,
-        bg_tx: UnboundedSender<BackgroundEvent>,
-    ) -> io::Result<Pty> {
-        let mut env = vec![("A4S_SESSION_ID".to_string(), id.to_string())];
-        if let Some(sock) = socket {
-            env.push(("A4S_SOCKET".into(), sock.display().to_string()));
-        }
-        let (rows, cols) = initial_size();
-        Pty::spawn(cmd, dir, &env, rows, cols, move || {
-            let _ = bg_tx.send(BackgroundEvent::Output(id));
-        })
-    }
-
-    /// Resolve the launch command and spawn a PTY for `id`.
-    pub fn attach_pty(
-        &self,
-        id: SessionId,
-        agent: &AgentProfile,
-        dir: &Path,
-        mode: AttachMode,
-        socket: Option<&Path>,
-        bg_tx: UnboundedSender<BackgroundEvent>,
-    ) -> Result<Pty, String> {
-        let cmd = launch_command(agent, mode.resume())?;
-        self.spawn_pty(id, &cmd, dir, socket, bg_tx)
-            .map_err(|e| format!("failed to {} {}: {e}", mode.verb(), agent.name))
-    }
-
     /// Validate and spawn a new session. On success returns its id.
+    ///
+    /// # Errors
+    /// Returns a status-line message when the name/dir is invalid or spawn fails.
     pub fn create_session(
         &mut self,
         name: &str,
@@ -147,7 +116,10 @@ impl SessionMux {
             return Err(format!("name `{name}` is already in use"));
         }
         if !dir.is_dir() {
-            return Err(format!("directory `{}` does not exist", dir.display()));
+            return Err(format!(
+                "directory `{}` does not exist",
+                dir.display()
+            ));
         }
         let repo = manifest::repo_root(dir);
         if let Some(r) = &repo {
@@ -155,7 +127,7 @@ impl SessionMux {
         }
         let id = self.next_id;
         let pty =
-            self.attach_pty(id, profile, dir, AttachMode::Start, socket, bg_tx)?;
+            attach_pty(id, profile, dir, AttachMode::Start, socket, bg_tx)?;
         self.next_id += 1;
         self.sessions_by_id.push(Session {
             id,
@@ -181,16 +153,13 @@ impl SessionMux {
 
     /// Focus the `n`th session, 1-based. Returns whether a session was focused.
     pub fn focus_nth(&mut self, n: usize) -> bool {
-        if let Some(id) = n
-            .checked_sub(1)
+        n.checked_sub(1)
             .and_then(|i| self.sessions_by_id.get(i))
             .map(|s| s.id)
-        {
-            self.focus_session(id);
-            true
-        } else {
-            false
-        }
+            .is_some_and(|id| {
+                self.focus_session(id);
+                true
+            })
     }
 
     /// Kill the child by dropping its PTY. The row stays as `Exited`.
@@ -216,6 +185,9 @@ impl SessionMux {
     }
 
     /// Respawn an exited session. Keeps the id and resets status tracking.
+    ///
+    /// # Errors
+    /// Returns a status-line message when the session is still live or spawn fails.
     pub fn restart_session(
         &mut self,
         id: SessionId,
@@ -231,14 +203,8 @@ impl SessionMux {
         if !exited {
             return Err("Only exited sessions can be restarted".into());
         }
-        let pty = self.attach_pty(
-            id,
-            agent,
-            &dir,
-            AttachMode::Restart,
-            socket,
-            bg_tx,
-        )?;
+        let pty =
+            attach_pty(id, agent, &dir, AttachMode::Restart, socket, bg_tx)?;
         if let Some(s) = self.session_mut(id) {
             s.pty = Some(pty);
             s.status = StatusTracker::new(Instant::now());
@@ -412,6 +378,40 @@ impl Default for SessionMux {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn spawn_pty(
+    id: SessionId,
+    cmd: &[String],
+    dir: &Path,
+    socket: Option<&Path>,
+    bg_tx: UnboundedSender<BackgroundEvent>,
+) -> io::Result<Pty> {
+    let mut env = vec![("A4S_SESSION_ID".to_string(), id.to_string())];
+    if let Some(sock) = socket {
+        env.push(("A4S_SOCKET".into(), sock.display().to_string()));
+    }
+    let (rows, cols) = initial_size();
+    Pty::spawn(cmd, dir, &env, rows, cols, move || {
+        let _ = bg_tx.send(BackgroundEvent::Output(id));
+    })
+}
+
+/// Resolve the launch command and spawn a PTY for `id`.
+///
+/// # Errors
+/// Empty agent command, or the PTY failed to start (`failed to start/restart …`).
+pub fn attach_pty(
+    id: SessionId,
+    agent: &AgentProfile,
+    dir: &Path,
+    mode: AttachMode,
+    socket: Option<&Path>,
+    bg_tx: UnboundedSender<BackgroundEvent>,
+) -> Result<Pty, String> {
+    let cmd = launch_command(agent, mode.resume())?;
+    spawn_pty(id, &cmd, dir, socket, bg_tx)
+        .map_err(|e| format!("failed to {} {}: {e}", mode.verb(), agent.name))
 }
 
 /// Expand a leading `~` to `home` and make `dir` absolute.

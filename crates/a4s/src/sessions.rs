@@ -151,7 +151,9 @@ impl App {
     /// Idle detection and exit polling. An exited child keeps its `Pty` so
     /// the last screen stays visible.
     pub(crate) fn on_tick(&mut self) {
-        let visible = (self.view == View::Agent).then_some(()).and(self.mux.focused);
+        let visible = (self.view == View::Agent)
+            .then_some(())
+            .and(self.mux.focused);
         if self.mux.on_tick(visible) {
             self.ring_bell();
         }
