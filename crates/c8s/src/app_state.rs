@@ -66,7 +66,11 @@ impl PartialEq for AppState {
             (Self::Connecting, Self::Connecting) | (Self::List, Self::List) => {
                 true
             }
-            (Self::ConnectError(a), Self::ConnectError(b)) => a == b,
+            (Self::ConnectError(a), Self::ConnectError(b))
+            | (Self::Exec { name: a, .. }, Self::Exec { name: b, .. }) => {
+                a == b
+            }
+            (Self::Info(a), Self::Info(b)) => a == b,
             (
                 Self::Logs {
                     id: a_id,
@@ -87,8 +91,6 @@ impl PartialEq for AppState {
                     name: b_name,
                 },
             ) => a_id == b_id && a_name == b_name,
-            (Self::Exec { name: a, .. }, Self::Exec { name: b, .. }) => a == b,
-            (Self::Info(a), Self::Info(b)) => a == b,
             (
                 Self::Describe {
                     name: a_name,
