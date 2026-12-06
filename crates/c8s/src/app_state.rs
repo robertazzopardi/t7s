@@ -87,9 +87,7 @@ impl PartialEq for AppState {
                     name: b_name,
                 },
             ) => a_id == b_id && a_name == b_name,
-            (Self::Exec { name: a, .. }, Self::Exec { name: b, .. }) => {
-                a == b
-            },
+            (Self::Exec { name: a, .. }, Self::Exec { name: b, .. }) => a == b,
             (Self::Info(a), Self::Info(b)) => a == b,
             (
                 Self::Describe {
