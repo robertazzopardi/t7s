@@ -1,8 +1,5 @@
 //! Built-in a4s constants.
 
-/// Lines of scrollback kept per agent terminal.
-pub const SCROLLBACK_LINES: usize = 10_000;
-
 use core::time::Duration;
 
 use crossterm::event::{KeyCode, KeyModifiers};

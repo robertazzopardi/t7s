@@ -1,7 +1,9 @@
 //! Built-in agent profiles. Patterns are plain data matched against the
 //! rendered screen; adjust here when a CLI changes its prompts.
 
-use std::{env, path::Path};
+use std::env;
+
+pub use k9tui::pty::on_path;
 
 /// How to launch an agent and recognise its state from screen text.
 pub struct AgentProfile {
@@ -72,29 +74,6 @@ pub fn resolve_command(cmd: &[&str]) -> Vec<String> {
         .collect()
 }
 
-#[cfg(unix)]
-fn is_exec(p: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    p.metadata()
-        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-}
-
-#[cfg(not(unix))]
-fn is_exec(p: &Path) -> bool {
-    p.is_file()
-}
-
-/// True if `cmd` is an executable path (when it contains `/`) or a bare
-/// name found in `PATH`.
-#[must_use]
-pub fn on_path(cmd: &str) -> bool {
-    if cmd.contains('/') {
-        return is_exec(Path::new(cmd));
-    }
-    env::var_os("PATH")
-        .is_some_and(|p| env::split_paths(&p).any(|d| is_exec(&d.join(cmd))))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,20 +96,5 @@ mod tests {
         assert_ne!(out.first().map(String::as_str), Some("$SHELL"));
         assert_eq!(out.get(1).map(String::as_str), Some("-l"));
         assert_eq!(resolve_command(&["claude"]), vec!["claude"]);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn on_path_names_and_paths() {
-        use std::fs;
-
-        assert!(on_path("sh"));
-        assert!(on_path("/bin/sh"));
-        assert!(!on_path("definitely-not-a-real-cmd-xyz"));
-        assert!(!on_path("/nonexistent/xyz"));
-        let dir = tempfile::tempdir().unwrap();
-        let f = dir.path().join("plain");
-        fs::write(&f, "x").unwrap();
-        assert!(!on_path(f.to_str().unwrap()), "not executable");
     }
 }

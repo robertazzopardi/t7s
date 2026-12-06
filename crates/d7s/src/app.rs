@@ -1,10 +1,10 @@
 use core::time::Duration;
 use std::{
     env::{current_dir, temp_dir, var},
-    fs::{read_to_string, write},
-    io::stdout,
-    path::Path,
-    process::{Command, id},
+    fs::{read_to_string, remove_file, write},
+    io::{self, stdout},
+    path::{Path, PathBuf},
+    process::id,
     sync::Arc,
     time::Instant,
 };
@@ -16,7 +16,7 @@ use k9tui::{
     config::{AppSpec, Config, defaults},
     error::Result,
     in_flight::InFlight,
-    terminal::suspend,
+    pty::Pty,
     widgets::{
         help_view::HelpRow,
         status_line::StatusLine,
@@ -74,6 +74,14 @@ pub const PKG_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// c8s's container-list poll cadence.
 const WATCH_INTERVAL: Duration = Duration::from_secs(2);
 
+/// In-app `$EDITOR` session shown in the main content panel.
+pub(crate) enum SqlEditor {
+    /// Temp file written; PTY spawn happens on the next run-loop tick.
+    Opening { path: PathBuf },
+    /// Live editor PTY.
+    Running { pty: Pty, path: PathBuf },
+}
+
 /// The main application which holds the state and logic of the application.
 #[allow(clippy::struct_excessive_bools)] // session flags; not worth a state machine
 pub struct App<'a> {
@@ -95,8 +103,8 @@ pub struct App<'a> {
     pub(crate) password_service: PasswordService,
     /// Build info
     pub(crate) build_info: String,
-    /// Signal to the run loop to open the external editor
-    pub(crate) open_editor_requested: bool,
+    /// In-app SQL editor in the main content panel (`e` / `:sql`).
+    pub(crate) editor: Option<SqlEditor>,
     /// Table data: after `d`, row locators awaiting delete confirmation.
     pub(crate) pending_row_deletes: Option<Vec<RowDeleteSpec>>,
     /// k9s-style help panel in main content area (`?` toggles).
@@ -148,7 +156,7 @@ impl Default for App<'_> {
             status_line: StatusLine::new(),
             password_service: PasswordService::new(),
             build_info: String::new(),
-            open_editor_requested: false,
+            editor: None,
             pending_row_deletes: None,
             show_help: false,
             help_table: TableDataState::new(Vec::new()),
@@ -259,10 +267,9 @@ impl App<'_> {
         while self.running {
             self.drain_bg_events();
             self.tick_watch();
+            self.tick_editor();
             terminal.draw(|frame| self.render(frame))?;
             self.handle_crossterm_events()?;
-
-            self.handle_external_terminal(&mut terminal)?;
         }
         self.save_session_preferences();
         Ok(())
@@ -525,6 +532,7 @@ impl App<'_> {
                     self.in_flight.end(&key);
                     self.apply_connection_test_result(success, message);
                 }
+                BgEvent::EditorOutput => {}
             }
         }
     }
@@ -581,33 +589,52 @@ impl App<'_> {
         let _ = PreferencesService::set_page_size(self.page_size);
     }
 
-    fn handle_external_terminal(
-        &mut self,
-        terminal: &mut DefaultTerminal,
-    ) -> Result<()> {
-        if self.open_editor_requested {
-            self.open_editor_requested = false;
-            let new_sql = if var("D7S_DEMO").is_ok() {
-                var("D7S_DEMO_SQL")
-                    .ok()
-                    .and_then(|path| read_to_string(path).ok())
-                    .unwrap_or_default()
-            } else {
-                let temp_path =
-                    temp_dir().join(format!("d7s_sql_{}.sql", id()));
-                let current_sql =
-                    self.database_explorer.sql_executor.sql_input();
-                write(&temp_path, &current_sql)?;
-                Self::run_editor(terminal, &temp_path)?;
-                read_to_string(&temp_path).unwrap_or_default()
-            };
-            self.apply_editor_sql(&new_sql);
+    /// Spawn a pending editor PTY, or finish one that has exited.
+    pub(crate) fn tick_editor(&mut self) {
+        match self.editor.take() {
+            Some(SqlEditor::Opening { path }) => {
+                match Self::spawn_editor_pty(&path, self.bg_tx.clone()) {
+                    Ok(pty) => {
+                        self.editor = Some(SqlEditor::Running { pty, path });
+                    }
+                    Err(e) => {
+                        let _ = remove_file(&path);
+                        self.set_status(format!("Failed to open editor: {e}"));
+                    }
+                }
+            }
+            Some(SqlEditor::Running { mut pty, path }) => {
+                if pty.try_exit().is_some() {
+                    let new_sql = read_to_string(&path).unwrap_or_default();
+                    let _ = remove_file(&path);
+                    drop(pty);
+                    self.apply_editor_sql(&new_sql);
+                } else {
+                    self.editor = Some(SqlEditor::Running { pty, path });
+                }
+            }
+            None => {}
         }
-
-        Ok(())
     }
 
-    fn apply_editor_sql(&mut self, new_sql: &str) {
+    fn spawn_editor_pty(
+        path: &Path,
+        bg_tx: UnboundedSender<BgEvent>,
+    ) -> io::Result<Pty> {
+        let editor = var("VISUAL")
+            .or_else(|_| var("EDITOR"))
+            .unwrap_or_else(|_| "vim".to_string());
+        let (program, mut args) = Self::parse_editor_command(&editor);
+        args.push(path.display().to_string());
+        let mut cmd = vec![program];
+        cmd.extend(args);
+        let cwd = current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        Pty::spawn(&cmd, &cwd, &[], 24, 80, move || {
+            let _ = bg_tx.send(BgEvent::EditorOutput);
+        })
+    }
+
+    pub(crate) fn apply_editor_sql(&mut self, new_sql: &str) {
         let new_sql = new_sql.trim_end_matches('\n');
         if new_sql.is_empty() {
             return;
@@ -1008,18 +1035,6 @@ impl App<'_> {
                 self.config.keymap.label("help")
             )
         }
-    }
-
-    fn run_editor(terminal: &mut DefaultTerminal, path: &Path) -> Result<()> {
-        let editor = var("VISUAL")
-            .or_else(|_| var("EDITOR"))
-            .unwrap_or_else(|_| "vim".to_string());
-        let (program, args) = Self::parse_editor_command(&editor);
-
-        suspend(terminal, || {
-            Command::new(&program).args(args).arg(path).status()
-        })??;
-        Ok(())
     }
 
     fn parse_editor_command(editor: &str) -> (String, Vec<String>) {
@@ -1926,7 +1941,9 @@ mod tests {
         run_cmd(&mut app, "123").await;
         assert!(render_text(&mut app).contains("needs an open table"));
         run_cmd(&mut app, "sql").await;
-        assert!(app.open_editor_requested);
+        assert!(app.editor.is_some());
+        // Command-routing test only; drop the pending editor so later `:` cmds work.
+        app.editor = None;
         run_cmd(&mut app, "log").await;
         assert!(app.show_query_log);
         app.show_query_log = false;
@@ -2216,7 +2233,42 @@ mod tests {
         select_table_column(&mut app, 1);
         app.on_key_event(key('e')).unwrap();
         assert!(!app.is_cell_editing());
-        assert!(app.open_editor_requested);
+        assert!(app.editor.is_some());
+    }
+
+    // Needs `/usr/bin/true`; Windows smoke has none.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn in_app_editor_exit_applies_sql() {
+        use std::{thread, time::Duration};
+
+        use k9tui::pty::Pty;
+
+        let mut app = tables_app("editor_exit").await;
+        let path = temp_dir().join(format!("d7s_sql_exit_{}.sql", id()));
+        write(&path, "select 42;\n").unwrap();
+        let pty = Pty::spawn(
+            &["/usr/bin/true".into(), path.display().to_string()],
+            Path::new("."),
+            &[],
+            24,
+            80,
+            || {},
+        )
+        .unwrap();
+        app.editor = Some(SqlEditor::Running { pty, path });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while app.editor.is_some() {
+            assert!(Instant::now() < deadline, "editor never exited");
+            app.tick_editor();
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            app.database_explorer
+                .sql_executor
+                .sql_input()
+                .contains("select 42")
+        );
     }
 
     #[tokio::test]
