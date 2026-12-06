@@ -370,6 +370,8 @@ impl App {
             "images" => self.switch_view(ResourceKind::Images),
             "volumes" => self.switch_view(ResourceKind::Volumes),
             "networks" => self.switch_view(ResourceKind::Networks),
+            "prev-sibling" => self.switch_view(self.view.sibling(false)),
+            "next-sibling" => self.switch_view(self.view.sibling(true)),
             "running" if on_containers => {
                 self.running_only = !self.running_only;
                 self.reapply_list_filter();
@@ -848,6 +850,23 @@ mod tests {
         assert_eq!(app.view, ResourceKind::Containers, "old key released");
         app.on_key_event(char_key('z'), &mut t).unwrap();
         assert_eq!(app.view, ResourceKind::Images);
+    }
+
+    #[tokio::test]
+    async fn bracket_keys_cycle_resource_kinds() {
+        let mut app = app();
+        let mut t = term();
+        assert_eq!(app.view, ResourceKind::Containers);
+        app.on_key_event(char_key(']'), &mut t).unwrap();
+        assert_eq!(app.view, ResourceKind::Images);
+        app.on_key_event(char_key(']'), &mut t).unwrap();
+        assert_eq!(app.view, ResourceKind::Volumes);
+        app.on_key_event(char_key(']'), &mut t).unwrap();
+        assert_eq!(app.view, ResourceKind::Networks);
+        app.on_key_event(char_key(']'), &mut t).unwrap();
+        assert_eq!(app.view, ResourceKind::Containers);
+        app.on_key_event(char_key('['), &mut t).unwrap();
+        assert_eq!(app.view, ResourceKind::Networks);
     }
 
     #[tokio::test]
