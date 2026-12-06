@@ -912,7 +912,7 @@ mod tests {
         app.on_key_event(char_key('0'), &mut t).unwrap();
         assert_eq!(app.containers.view.state.selected_column(), Some(0));
 
-        app.on_key_event(char_key('h'), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Left), &mut t).unwrap();
         assert_eq!(
             app.containers.view.state.selected_column(),
             Some(ContainerRow::cols().len() - 1)
@@ -933,7 +933,7 @@ mod tests {
         let keymap = app().config.keymap;
         for screen in ["resources", "processes"] {
             assert_eq!(
-                keymap.nav(screen, KeyCode::Char('h')),
+                keymap.nav(screen, KeyCode::Left),
                 Some(Nav::Left),
                 "{screen}"
             );
@@ -941,6 +941,11 @@ mod tests {
                 keymap.nav(screen, KeyCode::Right),
                 Some(Nav::Right),
                 "{screen}"
+            );
+            assert_eq!(
+                keymap.nav(screen, KeyCode::Char('h')),
+                None,
+                "{screen}: h is not column-left (no half-vim without l)"
             );
             assert_eq!(
                 keymap.nav(screen, KeyCode::Char('w')),

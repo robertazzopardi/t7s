@@ -23,7 +23,8 @@ history = "H"
 retry = ["r", "enter"]
 top = ["g", "home"]
 bottom = ["G", "end"]
-# Keep `l` for logs/output; column-right is Left/Right (+ `h` left).
+# `l` stays logs/output. Don't half-apply vim hjkl — column peek is arrows only.
+left = "left"
 right = "right"
 
 [c8s.screens.list]
