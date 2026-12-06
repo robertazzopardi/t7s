@@ -1,4 +1,5 @@
 use k9tui::{
+    pty::render_terminal,
     theme,
     widgets::{
         hotkey::HotkeyDescription,
@@ -52,7 +53,59 @@ impl App {
                 let name = name.clone();
                 self.render_processes(frame, &name);
             }
+            AppState::Exec { name, .. } => {
+                let name = name.clone();
+                self.render_exec(frame, &name);
+            }
         }
+    }
+
+    fn render_exec(&mut self, frame: &mut Frame, name: &str) {
+        let top_h = if self.fullscreen { 0 } else { TOPBAR_HEIGHT };
+        let layout = Layout::vertical([
+            Constraint::Length(top_h),
+            Constraint::Min(0),
+            Constraint::Length(FOOTER_HEIGHT),
+        ])
+        .split(frame.area());
+
+        let top_area = layout.first().copied().unwrap_or_default();
+        let content_area = layout.get(1).copied().unwrap_or_default();
+        let footer_area = layout.get(2).copied().unwrap_or_default();
+
+        if !self.fullscreen {
+            let hotkeys = self.config.bar("exec");
+            frame.render_widget(
+                TopBarView {
+                    summary: &self.container_summary("Exec", name),
+                    recent_hotkeys: &[],
+                    hotkeys: &hotkeys,
+                    global_hotkeys: &[],
+                    app_name: APP_NAME,
+                    build_info: None,
+                },
+                top_area,
+            );
+        }
+
+        let block = Block::bordered()
+            .border_style(theme::border())
+            .title(format!(" Exec: {name} "))
+            .title_alignment(Alignment::Center);
+        let AppState::Exec { pty, .. } = &mut self.state else {
+            return;
+        };
+        let pty = Some(pty);
+        render_terminal(
+            frame,
+            content_area,
+            block,
+            pty,
+            true,
+            "shell exited",
+            theme::muted(),
+        );
+        frame.render_widget(self.status_line.clone(), footer_area);
     }
 
     fn render_processes(&mut self, frame: &mut Frame, name: &str) {

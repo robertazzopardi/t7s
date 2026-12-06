@@ -1,7 +1,8 @@
 use core::{mem, time::Duration};
 use std::{
     collections::HashMap,
-    process::Command,
+    env::current_dir,
+    path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -14,7 +15,7 @@ use k9tui::{
     error::Result,
     event::poll_input,
     in_flight::InFlight,
-    terminal::suspend,
+    pty::Pty,
     widgets::{
         constraint_len_calculator,
         modal::ConfirmDialog,
@@ -23,8 +24,7 @@ use k9tui::{
     },
 };
 use ratatui::{
-    DefaultTerminal, Terminal,
-    backend::Backend,
+    DefaultTerminal,
     text::{Line, Text},
 };
 use tokio::{
@@ -110,6 +110,8 @@ pub enum BackgroundEvent {
     Connected(DockerClient),
     ConnectFailed(String),
     DaemonHealthOk(DaemonHealth),
+    /// Wake the UI after in-app exec PTY output (redraw).
+    ExecOutput,
 }
 
 impl KeyedFailure for BackgroundEvent {
@@ -135,8 +137,8 @@ pub struct App {
     pub(crate) column_width_mode: ColumnWidthMode,
     /// Aborts the running `docker top` poller, if any, when leaving the view.
     pub(crate) process_task: Option<JoinHandle<()>>,
-    /// Where `q` goes from the log view when it was not opened from the list.
-    pub(crate) logs_back: Option<AppState>,
+    /// Process view `(id, name)` to restore when leaving logs opened from it.
+    pub(crate) logs_back: Option<(String, String)>,
     /// Files the open log view was asked to tail, kept for `H` reloads.
     pub(crate) log_files: Option<Vec<String>>,
     /// Unfiltered rows from the last poll, kept so the `/` filter can be
@@ -411,6 +413,7 @@ impl App {
 
         while self.running {
             self.drain_background_events();
+            self.leave_exec_if_exited();
             terminal.draw(|frame| self.render(frame))?;
             self.poll_terminal_event(&mut terminal)?;
         }
@@ -494,7 +497,7 @@ impl App {
                 BackgroundEvent::DescribeReady { key, name, text } => {
                     self.in_flight.end(&key);
                     // Requested from the list; the user may have opened logs etc. since.
-                    if self.state == AppState::List {
+                    if matches!(self.state, AppState::List) {
                         self.show_describe(name, text);
                     }
                 }
@@ -514,10 +517,11 @@ impl App {
                 }
                 BackgroundEvent::DaemonHealthOk(health) => {
                     self.in_flight.end(DAEMON_KEY);
-                    if self.state == AppState::List {
+                    if matches!(self.state, AppState::List) {
                         self.state = AppState::Info(health);
                     }
                 }
+                BackgroundEvent::ExecOutput => {}
             }
         }
     }
@@ -537,34 +541,61 @@ impl App {
             Event::Key(key) if key.kind == KeyEventKind::Press => {
                 self.on_key_event(key, terminal)?;
             }
+            Event::Paste(text) => self.handle_paste(&text),
             Event::Key(_)
             | Event::FocusGained
             | Event::FocusLost
             | Event::Mouse(_)
-            | Event::Paste(_)
             | Event::Resize(_, _) => {}
         }
         Ok(())
     }
 
-    /// Suspend the TUI, spawn an interactive `docker exec` shell, and resume.
-    pub(crate) fn exec_shell<B: Backend>(
-        &mut self,
-        terminal: &mut Terminal<B>,
-        id: &str,
-    ) -> Result<()> {
-        let status = suspend(terminal, || {
-            Command::new("docker")
-                .args(["exec", "-it", id, "sh"])
-                .status()
-        })?;
-
-        match status {
-            Ok(s) if s.success() => self.set_status("Exec session ended"),
-            Ok(s) => self.set_status(format!("Exec exited: {s}")),
+    /// Open an in-app `docker exec -it <id> sh` PTY in the main content panel.
+    pub(crate) fn exec_shell(&mut self, id: &str, name: &str) {
+        let cwd = current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+        let cmd = vec![
+            "docker".into(),
+            "exec".into(),
+            "-it".into(),
+            id.to_string(),
+            "sh".into(),
+        ];
+        let tx = self.bg_tx.clone();
+        match Pty::spawn(&cmd, &cwd, &[], 24, 80, move || {
+            let _ = tx.send(BackgroundEvent::ExecOutput);
+        }) {
+            Ok(pty) => {
+                self.state = AppState::Exec {
+                    id: id.to_string(),
+                    name: name.to_string(),
+                    pty,
+                };
+            }
             Err(e) => self.set_status(format!("Failed to exec: {e}")),
         }
-        Ok(())
+    }
+
+    /// Leave Exec when the child has exited this poll; already-exited stays
+    /// unreachable because we drop the state on leave.
+    pub(crate) fn leave_exec_if_exited(&mut self) {
+        let AppState::Exec { name, pty, .. } = &mut self.state else {
+            return;
+        };
+        let Some(code) = pty.try_exit() else {
+            return;
+        };
+        let msg = format!("{name} exec exited ({code})");
+        self.state = AppState::List;
+        self.set_status(msg);
+    }
+
+    /// Leave the exec view without waiting for the child (Esc / back).
+    pub(crate) fn close_exec(&mut self) {
+        if matches!(self.state, AppState::Exec { .. }) {
+            self.state = AppState::List;
+            self.set_status("Exec session ended");
+        }
     }
 
     /// Enter the log view and start tailing the container's logs.
@@ -580,7 +611,7 @@ impl App {
             return;
         };
         let (id, name) = (id.clone(), name.clone());
-        let back = Some(self.state.clone());
+        let back = Some((id.clone(), name.clone()));
         let rows = &self.processes.model.items;
         let Some(row) = self
             .processes
@@ -607,14 +638,14 @@ impl App {
 
     /// Enter the log view tailing the container's logs, or the first
     /// readable of `files` inside it (container logs if none is readable).
-    /// `back` is the state `q` returns to (the list when `None`). `full`
-    /// loads the whole history instead of the last 200 lines.
+    /// `back` is the process `(id, name)` `q` returns to (the list when `None`).
+    /// `full` loads the whole history instead of the last 200 lines.
     fn start_logs(
         &mut self,
         id: &str,
         name: &str,
         files: Option<Vec<String>>,
-        back: Option<AppState>,
+        back: Option<(String, String)>,
         full: bool,
     ) {
         let Some(docker) = self.docker.clone() else {
@@ -734,9 +765,10 @@ impl App {
 
     /// Reload the open log view with its whole history (`H`).
     pub(crate) fn load_full_logs(&mut self) {
-        let AppState::Logs { id, name } = self.state.clone() else {
+        let AppState::Logs { id, name } = &self.state else {
             return;
         };
+        let (id, name) = (id.clone(), name.clone());
         let back = self.logs_back.clone();
         let files = self.log_files.clone();
         self.start_logs(&id, &name, files, back, true);
@@ -812,7 +844,10 @@ impl App {
         if let Some(handle) = self.log_task.take() {
             handle.abort();
         }
-        self.state = self.logs_back.take().unwrap_or(AppState::List);
+        self.state = match self.logs_back.take() {
+            Some((id, name)) => AppState::Processes { id, name },
+            None => AppState::List,
+        };
     }
 
     /// Containers matching the `/` filter and, when on, running-only.
@@ -1010,5 +1045,75 @@ mod tests {
             sleep(Duration::from_millis(1)).await;
         }
         panic!("key still in flight");
+    }
+
+    #[cfg(unix)]
+    mod posix_exec {
+        use std::{path::PathBuf, thread, time::Instant};
+
+        use crossterm::event::{KeyCode, KeyEvent};
+        use ratatui::{Terminal, backend::TestBackend};
+
+        use super::*;
+
+        fn sleep_pty() -> Pty {
+            let cmd = vec!["sh".into(), "-c".into(), "sleep 30".into()];
+            Pty::spawn(&cmd, &PathBuf::from("/"), &[], 24, 80, || {}).unwrap()
+        }
+
+        fn exit_pty(code: u8) -> Pty {
+            let cmd = vec!["sh".into(), "-c".into(), format!("exit {code}")];
+            Pty::spawn(&cmd, &PathBuf::from("/"), &[], 24, 80, || {}).unwrap()
+        }
+
+        #[test]
+        fn leave_exec_when_pty_exits() {
+            let mut app = App::new();
+            app.state = AppState::Exec {
+                id: "c1".into(),
+                name: "web".into(),
+                pty: exit_pty(7),
+            };
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < deadline {
+                app.leave_exec_if_exited();
+                if matches!(app.state, AppState::List) {
+                    assert_eq!(
+                        app.status_line.message(),
+                        "web exec exited (7)"
+                    );
+                    return;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            panic!("exec did not leave on PTY exit");
+        }
+
+        #[test]
+        fn esc_leaves_exec_without_waiting_for_exit() {
+            let mut app = App::new();
+            app.state = AppState::Exec {
+                id: "c1".into(),
+                name: "web".into(),
+                pty: sleep_pty(),
+            };
+            let mut t = Terminal::new(TestBackend::new(80, 24)).unwrap();
+            app.on_key_event(KeyEvent::from(KeyCode::Esc), &mut t)
+                .unwrap();
+            assert!(matches!(app.state, AppState::List));
+            assert_eq!(app.status_line.message(), "Exec session ended");
+        }
+
+        #[test]
+        fn close_exec_helper_returns_to_list() {
+            let mut app = App::new();
+            app.state = AppState::Exec {
+                id: "c1".into(),
+                name: "web".into(),
+                pty: sleep_pty(),
+            };
+            app.close_exec();
+            assert_eq!(app.state, AppState::List);
+        }
     }
 }

@@ -10,7 +10,7 @@ just c8s-demo   # vhs + Docker; fake demo-web/demo-cache containers
 
 ## Features
 
-Containers (CPU/memory, start/stop/restart/remove, running-only filter), images, volumes, networks; `/` search; log tail with dedup and level filter (`Ctrl+z`: warn+, error+); process list; describe; `docker exec` shell; daemon health (`i`). Needs a reachable Docker daemon and `docker` on `PATH` for exec.
+Containers (CPU/memory, start/stop/restart/remove, running-only filter), images, volumes, networks; `/` search; log tail with dedup and level filter (`Ctrl+z`: warn+, error+); process list; describe; in-app `docker exec` shell (`e`, Esc/back leaves); daemon health (`i`). Needs a reachable Docker daemon and `docker` on `PATH` for exec.
 
 v1 is flat list views — no compose graphs.
 
@@ -31,7 +31,7 @@ cargo install c8s --locked && c8s
 | `:` | `:containers` `:images` `:volumes` `:networks` `:q` (Tab completes) |
 | `/` | Filter current list |
 | `s` / `r` / `a` | Start/stop · restart · running-only (containers) |
-| `p` / `l` / `e` | Processes · logs · exec shell |
+| `p` / `l` / `e` | Processes · logs · in-app exec shell (Esc/back leaves) |
 | `D` / `Delete` | Remove (confirm, default No) |
 | `d` / Enter | Describe |
 | `i` | Daemon health |

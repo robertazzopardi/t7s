@@ -6,6 +6,7 @@ use k9tui::{
     error::Result,
     event::is_ctrl_c,
     keymap::{Nav, plain},
+    pty::keys::{encode, encode_paste},
     theme,
     widgets::{
         modal::{ConfirmDialog, DialogAction},
@@ -24,7 +25,7 @@ impl App {
     pub fn on_key_event<B: Backend>(
         &mut self,
         key: KeyEvent,
-        terminal: &mut Terminal<B>,
+        _terminal: &mut Terminal<B>,
     ) -> Result<()> {
         // The remove dialog reads its own keys.
         if is_ctrl_c(key) && self.confirm_dialog.is_none() {
@@ -37,7 +38,7 @@ impl App {
                 Ok(())
             }
             AppState::Connecting => Ok(()),
-            AppState::List => self.on_key_list(key, terminal),
+            AppState::List => self.on_key_list(key),
             AppState::Logs { .. } => {
                 self.on_key_logs(key);
                 Ok(())
@@ -54,7 +55,47 @@ impl App {
                 self.on_key_processes(key);
                 Ok(())
             }
+            AppState::Exec { .. } => {
+                self.on_key_exec(key);
+                Ok(())
+            }
         }
+    }
+
+    fn on_key_exec(&mut self, key: KeyEvent) {
+        match self.config.keymap.action("exec", plain(key)) {
+            "back" | "quit" => {
+                self.close_exec();
+                return;
+            }
+            "fullscreen" => {
+                self.fullscreen = !self.fullscreen;
+                return;
+            }
+            _ => {}
+        }
+        // Esc/back leave; never forward Esc to the shell.
+        if plain(key) == KeyCode::Esc {
+            self.close_exec();
+            return;
+        }
+        let AppState::Exec { pty, .. } = &mut self.state else {
+            return;
+        };
+        let bytes = encode(
+            key,
+            pty.kitty_keys(),
+            pty.screen().screen().application_cursor(),
+        );
+        let _ = pty.write(&bytes);
+    }
+
+    pub(crate) fn handle_paste(&mut self, text: &str) {
+        let AppState::Exec { pty, .. } = &mut self.state else {
+            return;
+        };
+        let bracketed = pty.screen().screen().bracketed_paste();
+        let _ = pty.write(&encode_paste(text, bracketed));
     }
 
     fn on_key_info(&mut self, key: KeyEvent) {
@@ -346,11 +387,7 @@ impl App {
         }
     }
 
-    fn on_key_list<B: Backend>(
-        &mut self,
-        key: KeyEvent,
-        terminal: &mut Terminal<B>,
-    ) -> Result<()> {
+    fn on_key_list(&mut self, key: KeyEvent) -> Result<()> {
         if let Some(dialog) = self.confirm_dialog.as_mut() {
             match dialog.handle_key_events(key) {
                 DialogAction::Submit => {
@@ -418,7 +455,7 @@ impl App {
             "describe" => self.describe_selected(),
             "exec" if on_containers => {
                 if let Some(row) = self.selected_container().cloned() {
-                    self.exec_shell(terminal, &row.id)?;
+                    self.exec_shell(&row.id, &row.name);
                 }
             }
             "health" => self.open_daemon_health(),
@@ -1562,10 +1599,7 @@ mod tests {
     async fn shift_h_in_logs_reloads_same_source_keeping_back_state() {
         let mut app = app();
         let mut t = term();
-        let back = AppState::Processes {
-            id: "c1".into(),
-            name: "web".into(),
-        };
+        let back = ("c1".into(), "web".into());
         app.state = AppState::Logs {
             id: "c1".into(),
             name: "web".into(),

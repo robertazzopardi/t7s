@@ -128,3 +128,10 @@ hotkeys = [
   { action = "quit", label = "back" },
 ]
 hidden = ["fullscreen"]
+
+[c8s.screens.exec]
+hotkeys = [
+  { action = "back", label = "leave shell" },
+  { action = "fullscreen", label = "fullscreen" },
+]
+hidden = ["quit"]
