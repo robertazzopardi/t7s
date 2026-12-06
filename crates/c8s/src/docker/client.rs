@@ -9,7 +9,7 @@ use bollard::{
         NetworkInspect, Volume,
     },
     query_parameters::{
-        DataUsageOptionsBuilder, InspectContainerOptions,
+        DataUsageOptionsBuilder, InspectContainerOptions, InspectImageOptions,
         InspectNetworkOptions, ListContainersOptions, ListImagesOptions,
         ListNetworksOptions, ListVolumesOptions, LogsOptions,
         RemoveContainerOptions, RemoveImageOptions, RemoveVolumeOptions,
@@ -377,7 +377,10 @@ impl DockerClient {
     }
 
     pub async fn inspect_image(&self, id: &str) -> Result<ImageInspect> {
-        Ok(self.docker.inspect_image(id).await?)
+        Ok(self
+            .docker
+            .inspect_image(id, None::<InspectImageOptions>)
+            .await?)
     }
 
     pub async fn inspect_volume(&self, name: &str) -> Result<Volume> {

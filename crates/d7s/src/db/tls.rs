@@ -123,6 +123,8 @@ impl TlsConfig {
     /// TLS mode was unrecognized.
     pub fn client_config(&self) -> io::Result<ClientConfig> {
         self.check_valid()?;
+        // ring has no PQ KEMs; stay on it until we deliberately take aws-lc-rs.
+        #[allow(deprecated)]
         let provider = Arc::new(ring::default_provider());
         let builder = ClientConfig::builder_with_provider(provider.clone())
             .with_safe_default_protocol_versions()
