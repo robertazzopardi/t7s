@@ -89,6 +89,58 @@ impl DatabaseExplorer {
         let _ = PreferencesService::save_recent_tables(&self.recent_tables);
     }
 
+    /// Pick the next/prev recent table for `[`/`]`, keeping cycle order stable.
+    ///
+    /// When already viewing a recent table, rotates the MRU so repeated sibling
+    /// keys walk the ring instead of bouncing between the top two. When not on
+    /// a recent table, returns the first (`next`) or last (`prev`) entry.
+    #[must_use]
+    pub fn take_recent_sibling(
+        &mut self,
+        next: bool,
+    ) -> Option<(String, String)> {
+        if self.recent_tables.is_empty() {
+            return None;
+        }
+        let on_recent = match &self.state {
+            DatabaseExplorerState::TableData(schema, table) => self
+                .recent_tables
+                .iter()
+                .position(|(s, t)| s == schema && t == table),
+            DatabaseExplorerState::Connections
+            | DatabaseExplorerState::Databases
+            | DatabaseExplorerState::Schemas
+            | DatabaseExplorerState::Tables(_)
+            | DatabaseExplorerState::Columns(..)
+            | DatabaseExplorerState::SqlResults(_) => None,
+        };
+        match on_recent {
+            None => {
+                let i = if next {
+                    0
+                } else {
+                    self.recent_tables.len() - 1
+                };
+                self.recent_tables.get(i).cloned()
+            }
+            Some(i) => {
+                self.recent_tables.rotate_left(i);
+                if self.recent_tables.len() > 1 {
+                    if next {
+                        let first = self.recent_tables.remove(0);
+                        self.recent_tables.push(first);
+                    } else if let Some(last) = self.recent_tables.pop() {
+                        self.recent_tables.insert(0, last);
+                    }
+                    let _ = PreferencesService::save_recent_tables(
+                        &self.recent_tables,
+                    );
+                }
+                self.recent_tables.first().cloned()
+            }
+        }
+    }
+
     /// Hotkey strip for the MRU column (`1`–`5` → reopen table data).
     #[must_use]
     pub fn recent_table_hotkeys(&self, keymap: &Keymap) -> Vec<Hotkey> {
@@ -169,5 +221,75 @@ impl DatabaseExplorer {
                 Some(&mut self.sql_executor.table_state.view.state)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn explorer_with_recent(
+        tables: &[(&str, &str)],
+        current: Option<(&str, &str)>,
+    ) -> DatabaseExplorer {
+        let recent_tables = tables
+            .iter()
+            .map(|(s, t)| ((*s).to_string(), (*t).to_string()))
+            .collect();
+        let mut explorer = DatabaseExplorer {
+            recent_tables,
+            ..DatabaseExplorer::default()
+        };
+        if let Some((s, t)) = current {
+            explorer.state =
+                DatabaseExplorerState::TableData(s.into(), t.into());
+        }
+        explorer
+    }
+
+    #[test]
+    fn take_recent_sibling_cycles_without_scrambling() {
+        let mut explorer = explorer_with_recent(
+            &[("s", "a"), ("s", "b"), ("s", "c")],
+            Some(("s", "a")),
+        );
+        assert_eq!(
+            explorer.take_recent_sibling(true),
+            Some(("s".into(), "b".into()))
+        );
+        assert_eq!(
+            explorer.recent_tables,
+            vec![
+                ("s".into(), "b".into()),
+                ("s".into(), "c".into()),
+                ("s".into(), "a".into()),
+            ]
+        );
+        explorer.state =
+            DatabaseExplorerState::TableData("s".into(), "b".into());
+        assert_eq!(
+            explorer.take_recent_sibling(true),
+            Some(("s".into(), "c".into()))
+        );
+        explorer.state =
+            DatabaseExplorerState::TableData("s".into(), "c".into());
+        assert_eq!(
+            explorer.take_recent_sibling(false),
+            Some(("s".into(), "b".into()))
+        );
+    }
+
+    #[test]
+    fn take_recent_sibling_opens_ends_when_not_on_table() {
+        let mut explorer =
+            explorer_with_recent(&[("s", "a"), ("s", "b")], None);
+        assert_eq!(
+            explorer.take_recent_sibling(true),
+            Some(("s".into(), "a".into()))
+        );
+        assert_eq!(
+            explorer.take_recent_sibling(false),
+            Some(("s".into(), "b".into()))
+        );
     }
 }

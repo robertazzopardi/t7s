@@ -540,6 +540,26 @@ impl App<'_> {
 
     /// Load table data for a table (first page of a paged / virtual table).
     pub fn load_table_data(&mut self, schema_name: &str, table_name: &str) {
+        // When switching from another view/table, set TableData now so the
+        // async apply still matches (`should_apply_table_page`). Leave Tables /
+        // Columns / same-table alone so stale-connection drops keep prior state.
+        let already_on_path = match &self.database_explorer.state {
+            DatabaseExplorerState::Tables(s) => s == schema_name,
+            DatabaseExplorerState::Columns(s, t)
+            | DatabaseExplorerState::TableData(s, t) => {
+                s == schema_name && t == table_name
+            }
+            DatabaseExplorerState::Connections
+            | DatabaseExplorerState::Databases
+            | DatabaseExplorerState::Schemas
+            | DatabaseExplorerState::SqlResults(_) => false,
+        };
+        if !already_on_path {
+            self.database_explorer.state = DatabaseExplorerState::TableData(
+                schema_name.to_string(),
+                table_name.to_string(),
+            );
+        }
         self.spawn_table_page_load(
             schema_name,
             table_name,
@@ -549,6 +569,16 @@ impl App<'_> {
             None,
             None,
         );
+    }
+
+    /// Open the previous/next recent table via the normal load path.
+    pub fn open_recent_sibling(&mut self, next: bool) {
+        let Some((schema, table)) =
+            self.database_explorer.take_recent_sibling(next)
+        else {
+            return;
+        };
+        self.load_table_data(&schema, &table);
     }
 
     #[allow(clippy::too_many_arguments)]

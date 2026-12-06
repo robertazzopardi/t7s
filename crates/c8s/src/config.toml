@@ -14,6 +14,8 @@ containers = "1"
 images = "2"
 volumes = "3"
 networks = "4"
+prev-sibling = "["
+next-sibling = "]"
 output = "l"
 dedup = "d"
 previous = "p"
@@ -38,6 +40,7 @@ hotkeys = [
 ]
 hidden = [
   "containers", "images", "volumes", "networks",
+  "prev-sibling", "next-sibling",
   "search", "quit", "back", "down", "up", "top", "bottom", "fullscreen",
 ]
 
@@ -51,6 +54,7 @@ hotkeys = [
 ]
 hidden = [
   "containers", "images", "volumes", "networks",
+  "prev-sibling", "next-sibling",
   "search", "quit", "back", "down", "up", "top", "bottom", "fullscreen",
 ]
 
