@@ -114,7 +114,11 @@ impl App {
             View::Sessions => self.selected_index(),
         }
         .unwrap_or(0);
-        let i = if next { (cur + 1) % n } else { (cur + n - 1) % n };
+        let i = if next {
+            (cur + 1) % n
+        } else {
+            (cur + n - 1) % n
+        };
         let Some(id) = self.mux.sessions_by_id.get(i).map(|s| s.id) else {
             return;
         };
