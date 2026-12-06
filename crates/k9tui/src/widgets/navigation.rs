@@ -9,6 +9,10 @@ use crate::{
 pub struct TableNavigationHandler;
 
 impl TableNavigationHandler {
+    fn column_count<T: TableData + Clone>(model: &TableModel<T>) -> usize {
+        model.items.first().map_or(0, TableData::num_columns)
+    }
+
     /// Wraps the selection for a `TableState` - going past the end wraps to the beginning and vice versa
     pub const fn wrap_rows<T: TableData>(state: &mut TableState, items: &[T]) {
         if let Some(selected) = state.selected() {
@@ -84,8 +88,7 @@ impl TableNavigationHandler {
                 }
             }
             Nav::Left => {
-                let num_cols =
-                    model.items.first().map_or(0, TableData::num_columns);
+                let num_cols = Self::column_count(model);
                 if num_cols == 0 {
                     return;
                 }
@@ -101,8 +104,7 @@ impl TableNavigationHandler {
                 }
             }
             Nav::Right => {
-                let num_cols =
-                    model.items.first().map_or(0, TableData::num_columns);
+                let num_cols = Self::column_count(model);
                 if num_cols == 0 {
                     return;
                 }
@@ -128,17 +130,14 @@ impl TableNavigationHandler {
                 }
             }
             Nav::FirstColumn => {
-                let num_cols =
-                    model.items.first().map_or(0, TableData::num_columns);
-                if num_cols == 0 {
+                if Self::column_count(model) == 0 {
                     return;
                 }
                 view.state.select_column(Some(0));
                 view.column_offset = 0;
             }
             Nav::LastColumn => {
-                let num_cols =
-                    model.items.first().map_or(0, TableData::num_columns);
+                let num_cols = Self::column_count(model);
                 if num_cols == 0 {
                     return;
                 }
@@ -169,19 +168,38 @@ mod tests {
     use crate::widgets::table::TableDataState;
 
     #[derive(Debug, Clone)]
-    struct Row {
-        cells: Vec<&'static str>,
-    }
+    struct Row(&'static str);
 
     impl TableData for Row {
         fn title() -> &'static str {
             "rows"
         }
         fn ref_array(&self) -> Vec<String> {
-            self.cells.iter().map(|c| (*c).to_string()).collect()
+            vec![self.0.to_string()]
         }
         fn num_columns(&self) -> usize {
-            self.cells.len()
+            1
+        }
+        fn cols() -> Vec<&'static str> {
+            vec!["col"]
+        }
+    }
+
+    #[derive(Debug, Clone)]
+    struct WideRow;
+
+    impl TableData for WideRow {
+        fn title() -> &'static str {
+            "wide"
+        }
+        fn ref_array(&self) -> Vec<String> {
+            vec!["a", "b", "c", "d"]
+                .into_iter()
+                .map(str::to_string)
+                .collect()
+        }
+        fn num_columns(&self) -> usize {
+            4
         }
         fn cols() -> Vec<&'static str> {
             vec!["a", "b", "c", "d"]
@@ -190,17 +208,11 @@ mod tests {
 
     fn rows(n: usize) -> Vec<Row> {
         const NAMES: [&str; 3] = ["a", "b", "c"];
-        NAMES
-            .iter()
-            .take(n)
-            .map(|&name| Row { cells: vec![name] })
-            .collect()
+        NAMES.iter().take(n).map(|&name| Row(name)).collect()
     }
 
-    fn wide_rows() -> Vec<Row> {
-        vec![Row {
-            cells: vec!["a", "b", "c", "d"],
-        }]
+    fn wide_rows() -> Vec<WideRow> {
+        vec![WideRow]
     }
 
     #[test]
