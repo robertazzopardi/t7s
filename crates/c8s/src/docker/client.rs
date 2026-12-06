@@ -28,7 +28,7 @@ use tokio::{
 
 use super::{
     ContainerRow, ImageRow, NetworkRow, ProcessRow, SCAN_SCRIPT, VolumeRow,
-    merge_volume_sizes,
+    merge_volume_sizes, volume_sizes_from_df_items,
 };
 
 /// Snapshot of daemon-level health/info — c8s's single-daemon analog of a
@@ -345,17 +345,7 @@ impl DockerClient {
         let usage = self.docker.df(Some(options)).await?;
         let items =
             usage.volume_usage.and_then(|v| v.items).unwrap_or_default();
-        let mut sizes = HashMap::with_capacity(items.len());
-        for item in items {
-            let Ok(volume) = serde_json::from_value::<Volume>(item) else {
-                continue;
-            };
-            let Some(usage) = volume.usage_data else {
-                continue;
-            };
-            sizes.insert(volume.name, usage.size);
-        }
-        Ok(sizes)
+        Ok(volume_sizes_from_df_items(&items))
     }
 
     pub async fn remove_volume(&self, name: &str) -> Result<()> {

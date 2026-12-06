@@ -552,7 +552,7 @@ impl VolumeRow {
 
 /// Overlay sizes from `docker system df` (keyed by volume name).
 /// Names absent from `sizes_by_name` keep their existing size (usually `-`).
-pub fn merge_volume_sizes(
+fn merge_volume_sizes(
     rows: &mut [VolumeRow],
     sizes_by_name: &HashMap<String, i64>,
 ) {
@@ -561,6 +561,26 @@ pub fn merge_volume_sizes(
             row.size = size_label(Some(bytes));
         }
     }
+}
+
+/// Pull `Name` + `UsageData.Size` out of verbose df items (typed as `Value` by bollard).
+fn volume_sizes_from_df_items(
+    items: &[serde_json::Value],
+) -> HashMap<String, i64> {
+    let mut sizes = HashMap::with_capacity(items.len());
+    for item in items {
+        let Some(name) = item.get("Name").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let Some(size) = item
+            .pointer("/UsageData/Size")
+            .and_then(serde_json::Value::as_i64)
+        else {
+            continue;
+        };
+        sizes.insert(name.to_owned(), size);
+    }
+    sizes
 }
 
 fn size_label(bytes: Option<i64>) -> String {
@@ -1052,6 +1072,22 @@ mod describe_tests {
         assert_eq!(rows.first().map(|r| r.size.as_str()), Some("1.5KB"));
         assert_eq!(rows.get(1).map(|r| r.size.as_str()), Some("-")); // absent from df
         assert_eq!(rows.get(2).map(|r| r.size.as_str()), Some("-")); // size unavailable
+    }
+
+    #[test]
+    fn volume_sizes_from_df_items_reads_name_and_size() {
+        let items = vec![
+            serde_json::json!({
+                "Name": "data",
+                "UsageData": { "Size": 1536, "RefCount": 1 }
+            }),
+            serde_json::json!({ "Name": "empty" }),
+            serde_json::json!({ "UsageData": { "Size": 9 } }),
+        ];
+        let sizes = volume_sizes_from_df_items(&items);
+        assert_eq!(sizes.get("data"), Some(&1536));
+        assert!(!sizes.contains_key("empty"));
+        assert_eq!(sizes.len(), 1);
     }
 
     #[test]
