@@ -5,6 +5,7 @@ quit = "q"
 search = "/"
 command = ":"
 back = "esc"
+fullscreen = "f"
 down = ["j", "down"]
 up = ["k", "up"]
 left = ["h", "b", "left"]

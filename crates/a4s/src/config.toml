@@ -14,7 +14,7 @@ hotkeys = [
   { action = "forget", label = "forget" },
   { action = "restart", label = "restart" },
 ]
-hidden = ["search", "quit", "back", "down", "up", "top", "bottom"]
+hidden = ["search", "quit", "back", "down", "up", "top", "bottom", "fullscreen"]
 
 [a4s.screens.agent]
 typing = true
@@ -26,4 +26,5 @@ hotkeys = [
 [a4s.screens.global]
 hotkeys = [
   { action = "quit", label = "quit" },
+  { action = "fullscreen", label = "fullscreen" },
 ]

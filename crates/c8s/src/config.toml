@@ -38,7 +38,7 @@ hotkeys = [
 ]
 hidden = [
   "containers", "images", "volumes", "networks",
-  "search", "quit", "back", "down", "up", "top", "bottom",
+  "search", "quit", "back", "down", "up", "top", "bottom", "fullscreen",
 ]
 
 [c8s.screens.resources]
@@ -51,7 +51,7 @@ hotkeys = [
 ]
 hidden = [
   "containers", "images", "volumes", "networks",
-  "search", "quit", "back", "down", "up", "top", "bottom",
+  "search", "quit", "back", "down", "up", "top", "bottom", "fullscreen",
 ]
 
 [c8s.screens.views]
@@ -66,6 +66,7 @@ hotkeys = [
 hotkeys = [
   { action = "search", label = "search" },
   { action = "quit", label = "quit" },
+  { action = "fullscreen", label = "fullscreen" },
 ]
 
 [c8s.screens.info]
@@ -90,6 +91,7 @@ hotkeys = [
   { action = "back", label = "back" },
   { action = "quit", label = "back" },
 ]
+hidden = ["fullscreen"]
 
 [c8s.screens.processes]
 hotkeys = [
@@ -102,6 +104,7 @@ hotkeys = [
   { action = "back", label = "back" },
   { action = "quit", label = "back" },
 ]
+hidden = ["fullscreen"]
 
 [c8s.screens.describe]
 hotkeys = [
@@ -115,3 +118,4 @@ hotkeys = [
   { action = "back", label = "back" },
   { action = "quit", label = "back" },
 ]
+hidden = ["fullscreen"]

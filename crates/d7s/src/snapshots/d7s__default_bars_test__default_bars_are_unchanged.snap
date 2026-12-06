@@ -47,6 +47,8 @@ Backspace Delete char
 [global-connections]
 ? Help
 q Quit
+f Fullscreen
 [global-explorer]
 ? Help
 Esc Back
+f Fullscreen

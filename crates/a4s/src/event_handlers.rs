@@ -173,6 +173,7 @@ impl App {
         let selected = self.selected_session().map(|(id, ..)| id);
         match self.config.keymap.action(screen, plain(key)) {
             "quit" => self.request_quit(),
+            "fullscreen" => self.fullscreen = !self.fullscreen,
             "new" => self.open_new_modal(),
             "open" => {
                 if let Some(id) = selected {
