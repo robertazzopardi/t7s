@@ -14,6 +14,8 @@ containers = "1"
 images = "2"
 volumes = "3"
 networks = "4"
+prev-sibling = "["
+next-sibling = "]"
 output = "l"
 dedup = "d"
 previous = "p"
@@ -21,6 +23,9 @@ history = "H"
 retry = ["r", "enter"]
 top = ["g", "home"]
 bottom = ["G", "end"]
+# `l` stays logs/output. Don't half-apply vim hjkl — column peek is arrows only.
+left = "left"
+right = "right"
 
 [c8s.screens.list]
 hotkeys = [
@@ -38,7 +43,9 @@ hotkeys = [
 ]
 hidden = [
   "containers", "images", "volumes", "networks",
-  "search", "quit", "back", "down", "up", "top", "bottom",
+  "prev-sibling", "next-sibling",
+  "search", "quit", "back", "down", "up", "left", "right", "top", "bottom",
+  "first-column", "last-column", "fullscreen",
 ]
 
 [c8s.screens.resources]
@@ -51,7 +58,9 @@ hotkeys = [
 ]
 hidden = [
   "containers", "images", "volumes", "networks",
-  "search", "quit", "back", "down", "up", "top", "bottom",
+  "prev-sibling", "next-sibling",
+  "search", "quit", "back", "down", "up", "left", "right", "top", "bottom",
+  "first-column", "last-column", "fullscreen",
 ]
 
 [c8s.screens.views]
@@ -66,6 +75,7 @@ hotkeys = [
 hotkeys = [
   { action = "search", label = "search" },
   { action = "quit", label = "quit" },
+  { action = "fullscreen", label = "fullscreen" },
 ]
 
 [c8s.screens.info]
@@ -90,6 +100,7 @@ hotkeys = [
   { action = "back", label = "back" },
   { action = "quit", label = "back" },
 ]
+hidden = ["fullscreen"]
 
 [c8s.screens.processes]
 hotkeys = [
@@ -102,6 +113,7 @@ hotkeys = [
   { action = "back", label = "back" },
   { action = "quit", label = "back" },
 ]
+hidden = ["left", "right", "first-column", "last-column", "fullscreen"]
 
 [c8s.screens.describe]
 hotkeys = [
@@ -115,3 +127,4 @@ hotkeys = [
   { action = "back", label = "back" },
   { action = "quit", label = "back" },
 ]
+hidden = ["fullscreen"]

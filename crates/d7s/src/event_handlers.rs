@@ -139,6 +139,7 @@ impl App<'_> {
             match self.config.keymap.action("help", plain(key)) {
                 "back" | "help" => self.show_help = false,
                 "quit" => self.quit(),
+                "fullscreen" => self.fullscreen = !self.fullscreen,
                 _ => {
                     if let Some(nav) =
                         self.config.keymap.nav("help", plain(key))
@@ -164,6 +165,7 @@ impl App<'_> {
                 "describe" | "back" => self.show_describe = false,
                 "search" => self.open_filter_bar(),
                 "quit" => self.quit(),
+                "fullscreen" => self.fullscreen = !self.fullscreen,
                 _ => {
                     if let Some(nav) =
                         self.config.keymap.nav("describe", plain(key))
@@ -179,6 +181,7 @@ impl App<'_> {
         if self.show_query_log {
             match self.config.keymap.action("query-log", plain(key)) {
                 "back" | "quit" | "query-log" => self.show_query_log = false,
+                "fullscreen" => self.fullscreen = !self.fullscreen,
                 _ => {
                     if let Some(nav) =
                         self.config.keymap.nav("query-log", plain(key))
@@ -312,9 +315,20 @@ impl App<'_> {
             }
             return true;
         }
+        if matches!(action, "prev-sibling" | "next-sibling") {
+            if self.state != AppState::DatabaseConnected {
+                return false;
+            }
+            self.open_recent_sibling(action == "next-sibling");
+            return true;
+        }
         match action {
             "quit" => {
                 self.quit();
+                true
+            }
+            "fullscreen" => {
+                self.fullscreen = !self.fullscreen;
                 true
             }
             "copy" => {
@@ -953,6 +967,36 @@ mod tests {
             .recent_table_hotkeys(&app.config.keymap);
         assert_eq!(bar.first().map(|h| h.keycode), Some(KeyCode::Char('z')));
         assert!(!app.handle_hotkeys(key('1')), "old key is released");
+    }
+
+    #[tokio::test]
+    async fn bracket_keys_cycle_recent_tables() {
+        let mut app = App {
+            state: AppState::DatabaseConnected,
+            ..App::default()
+        };
+        app.database_explorer.state =
+            DatabaseExplorerState::TableData("s".into(), "a".into());
+        app.database_explorer.recent_tables = vec![
+            ("s".into(), "a".into()),
+            ("s".into(), "b".into()),
+            ("s".into(), "c".into()),
+        ];
+        assert!(app.handle_hotkeys(key(']')));
+        assert_eq!(
+            app.database_explorer.state,
+            DatabaseExplorerState::TableData("s".into(), "b".into())
+        );
+        assert!(app.handle_hotkeys(key(']')));
+        assert_eq!(
+            app.database_explorer.state,
+            DatabaseExplorerState::TableData("s".into(), "c".into())
+        );
+        assert!(app.handle_hotkeys(key('[')));
+        assert_eq!(
+            app.database_explorer.state,
+            DatabaseExplorerState::TableData("s".into(), "b".into())
+        );
     }
 
     #[tokio::test]

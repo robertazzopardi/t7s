@@ -2,11 +2,11 @@
 source: crates/a4s/src/rendering.rs
 expression: dump(&terminal)
 ---
-                       <Ctrl+3> ✗ 1 gamma <Enter> open                     <q> quit            _____
-                       <Ctrl+1> ○ alpha   <c> new                                   _____     /  |  |  ______
-                                          <K> kill                                  \__  \   /   |  |_/  ___/
-                                          <F> forget                                 / __ \_/    ^   /\___ \
-                                          <r> restart                               (____  /\____   |/____  >
+                     <Ctrl+3> ✗ 1 gam <Enter> open                   <q> quit                  _____
+                     <Ctrl+1> ○ alpha <c> new                        <f> fullscreen _____     /  |  |  ______
+                                      <K> kill                                      \__  \   /   |  |_/  ___/
+                                      <F> forget                                     / __ \_/    ^   /\___ \
+                                      <r> restart                                   (____  /\____   |/____  >
                                                                                          \/      |__|     \/
 
 ┌─────────────────────────────────────────────── Sessions [3] ───────────────────────────────────────────────┐

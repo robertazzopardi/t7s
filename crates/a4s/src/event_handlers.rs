@@ -1,4 +1,6 @@
-use crossterm::event::{KeyEvent, KeyEventKind, MouseEvent, MouseEventKind};
+use crossterm::event::{
+    KeyCode, KeyEvent, KeyEventKind, MouseEvent, MouseEventKind,
+};
 use k9tui::{
     event::is_ctrl_c,
     keymap::plain,
@@ -101,6 +103,18 @@ impl App {
     fn on_key_agent(&mut self, key: KeyEvent) {
         if key.kind == KeyEventKind::Press {
             self.scroll_focused(|_| 0);
+            // Agent is typing=true, so `[`/`]` are defined on the sessions map.
+            match self.config.keymap.action("sessions", plain(key)) {
+                "prev-sibling" => {
+                    self.focus_sibling(false);
+                    return;
+                }
+                "next-sibling" => {
+                    self.focus_sibling(true);
+                    return;
+                }
+                _ => {}
+            }
         }
         let exited = self
             .mux
@@ -169,10 +183,18 @@ impl App {
             self.focus_nth(n);
             return;
         }
+        if plain(key) == KeyCode::Esc
+            && TableNavigationHandler::clear_column_selection(
+                &mut self.sessions.view,
+            )
+        {
+            return;
+        }
         let screen = "sessions";
         let selected = self.selected_session().map(|(id, ..)| id);
         match self.config.keymap.action(screen, plain(key)) {
             "quit" => self.request_quit(),
+            "fullscreen" => self.fullscreen = !self.fullscreen,
             "new" => self.open_new_modal(),
             "open" => {
                 if let Some(id) = selected {
@@ -186,6 +208,8 @@ impl App {
                     self.restart_session(id);
                 }
             }
+            "prev-sibling" => self.focus_sibling(false),
+            "next-sibling" => self.focus_sibling(true),
             _ => {
                 if let Some(nav) = self.config.keymap.nav(screen, plain(key)) {
                     TableNavigationHandler::navigate_table(
@@ -384,6 +408,36 @@ mod tests {
         assert!(app.new_modal.is_some());
         press(&mut app, KeyCode::Esc);
         assert!(app.new_modal.is_none());
+    }
+
+    #[test]
+    fn bracket_keys_cycle_sessions() {
+        let mut app = App::new();
+        let created = SystemTime::UNIX_EPOCH;
+        for (i, name) in ["one", "two", "three"].into_iter().enumerate() {
+            app.mux.sessions_by_id.push(Session {
+                id: i as u64 + 1,
+                name: name.into(),
+                agent: &SH,
+                dir: tmp(),
+                pty: None,
+                status: StatusTracker::new(Instant::now()),
+                created,
+                repo: None,
+            });
+        }
+        app.refresh_table();
+        app.sessions.view.state.select(Some(0));
+        app.view = View::Sessions;
+        press(&mut app, KeyCode::Char(']'));
+        assert_eq!(app.mux.focused, Some(2));
+        assert_eq!(app.view, View::Agent);
+        press(&mut app, KeyCode::Char(']'));
+        assert_eq!(app.mux.focused, Some(3));
+        press(&mut app, KeyCode::Char(']'));
+        assert_eq!(app.mux.focused, Some(1));
+        press(&mut app, KeyCode::Char('['));
+        assert_eq!(app.mux.focused, Some(3));
     }
 
     #[test]

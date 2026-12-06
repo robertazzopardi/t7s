@@ -28,6 +28,13 @@ impl App {
         if self.on_key_filter_or_quit(key) {
             return;
         }
+        if key.code == KeyCode::Esc
+            && TableNavigationHandler::clear_column_selection(
+                &mut self.processes.view,
+            )
+        {
+            return;
+        }
         match (key.modifiers, key.code) {
             (_, KeyCode::Char('c')) => self.set_sort(SortKey::Cpu),
             (_, KeyCode::Char('m')) => self.set_sort(SortKey::Mem),
@@ -36,7 +43,9 @@ impl App {
             (_, KeyCode::Char('d') | KeyCode::Enter) => self.open_describe(),
             (_, KeyCode::Char('i')) => self.open_info(),
             (_, KeyCode::Char('u')) => self.toggle_stat_units(),
-            (_, KeyCode::Char('f')) => self.toggle_follow(),
+            (_, KeyCode::Char('f')) => self.fullscreen = !self.fullscreen,
+            (_, KeyCode::Char('F')) => self.toggle_follow(),
+            (_, KeyCode::Char('C')) => self.toggle_command_display(),
             (_, KeyCode::Char('K') | KeyCode::Delete) => {
                 self.open_signal_picker();
             }
@@ -259,11 +268,15 @@ mod tests {
     use super::*;
     use crate::{
         app::App,
-        proc::monitor::{DemoSource, demo_snapshot},
+        proc::{
+            CommandDisplay,
+            monitor::{DemoSource, demo_snapshot},
+        },
     };
 
     fn app() -> App {
-        let mut app = App::new(Arc::new(DemoSource::new()));
+        let mut app =
+            App::new(Arc::new(DemoSource::new()), CommandDisplay::default());
         app.apply_snapshot(demo_snapshot());
         app
     }
@@ -343,10 +356,27 @@ mod tests {
     }
 
     #[test]
+    fn c_toggles_command_column_between_name_and_cmdline() {
+        let mut app = app();
+        let named = screen(&mut app);
+        assert!(named.contains("node"), "{named}");
+        assert!(
+            !named.contains("node server.js"),
+            "default mode is name: {named}"
+        );
+        app.on_key_event(key(KeyCode::Char('C')));
+        let full = screen(&mut app);
+        assert!(full.contains("node server.js"), "{full}");
+        app.on_key_event(key(KeyCode::Char('C')));
+        let named_again = screen(&mut app);
+        assert!(!named_again.contains("node server.js"), "{named_again}");
+    }
+
+    #[test]
     fn follow_pins_the_highlight_to_the_process() {
         let mut app = app();
         app.processes.view.state.select(Some(0));
-        app.on_key_event(key(KeyCode::Char('f')));
+        app.on_key_event(key(KeyCode::Char('F')));
         assert!(screen(&mut app).contains("following: 4096"));
 
         let mut snap = demo_snapshot();
@@ -357,18 +387,18 @@ mod tests {
         assert_eq!(app.processes.view.state.selected(), Some(1));
         assert_eq!(app.selected_row().map(|r| r.pid), Some(4096));
 
-        app.on_key_event(key(KeyCode::Char('f')));
+        app.on_key_event(key(KeyCode::Char('F')));
         assert_eq!(app.following, None);
     }
 
     #[test]
     fn follow_ends_on_manual_move_and_when_the_process_exits() {
         let mut app = app();
-        app.on_key_event(key(KeyCode::Char('f')));
+        app.on_key_event(key(KeyCode::Char('F')));
         app.on_key_event(key(KeyCode::Char('j')));
         assert_eq!(app.following, None);
 
-        app.on_key_event(key(KeyCode::Char('f')));
+        app.on_key_event(key(KeyCode::Char('F')));
         let followed = app.selected_row().map(|r| r.pid);
         let mut snap = demo_snapshot();
         snap.rows.retain(|r| Some(r.pid) != followed);

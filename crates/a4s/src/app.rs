@@ -80,6 +80,8 @@ pub struct App {
     pub(crate) hook_socket: Option<HookSocket>,
     /// Kitty keyboard enhancement is on, so Ctrl+] and Ctrl+5 differ.
     pub(crate) keys_enhanced: bool,
+    /// Hide the top bar so main content uses the full height.
+    pub(crate) fullscreen: bool,
 }
 
 impl App {
@@ -104,6 +106,7 @@ impl App {
             #[cfg(unix)]
             hook_socket: None,
             keys_enhanced: false,
+            fullscreen: false,
         }
     }
 

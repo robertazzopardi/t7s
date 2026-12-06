@@ -67,8 +67,16 @@ impl App {
     }
 
     fn on_key_processes(&mut self, key: KeyEvent) {
+        if plain(key) == KeyCode::Esc
+            && TableNavigationHandler::clear_column_selection(
+                &mut self.processes.view,
+            )
+        {
+            return;
+        }
         match self.config.keymap.action("processes", plain(key)) {
             "quit" | "back" => self.close_processes(),
+            "fullscreen" => self.fullscreen = !self.fullscreen,
             "output" => self.open_process_output(),
             "width" => self.toggle_column_width_mode(),
             _ => {
@@ -122,6 +130,7 @@ impl App {
                 self.describe_scroll = 0;
             }
             "quit" | "back" => self.close_describe(),
+            "fullscreen" => self.fullscreen = !self.fullscreen,
             "search" => self.describe_search_open = true,
             _ => match self.config.keymap.nav("describe", plain(key)) {
                 Some(Nav::Up) => {
@@ -143,7 +152,11 @@ impl App {
                 Some(Nav::Top) => self.describe_scroll = 0,
                 Some(Nav::Bottom) => self.describe_scroll = max_start,
                 Some(
-                    Nav::Left | Nav::Right | Nav::FirstColumn | Nav::LastColumn,
+                    Nav::Left
+                    | Nav::Right
+                    | Nav::FirstColumn
+                    | Nav::LastColumn
+                    | Nav::ClearColumn,
                 )
                 | None => {}
             },
@@ -200,6 +213,9 @@ impl App {
                 } else {
                     self.log_filter.clear();
                 }
+            }
+            _ if action == "fullscreen" => {
+                self.fullscreen = !self.fullscreen;
             }
             _ if action == "search" => self.log_search_open = true,
             (KeyModifiers::CONTROL, KeyCode::Char('z'), _) => {
@@ -356,14 +372,21 @@ impl App {
             return Ok(());
         }
 
+        if plain(key) == KeyCode::Esc && self.clear_list_column_selection() {
+            return Ok(());
+        }
+
         let screen = self.list_screen();
         let on_containers = self.view == ResourceKind::Containers;
         match self.config.keymap.action(screen, plain(key)) {
             "width" => self.toggle_column_width_mode(),
+            "fullscreen" => self.fullscreen = !self.fullscreen,
             "containers" => self.switch_view(ResourceKind::Containers),
             "images" => self.switch_view(ResourceKind::Images),
             "volumes" => self.switch_view(ResourceKind::Volumes),
             "networks" => self.switch_view(ResourceKind::Networks),
+            "prev-sibling" => self.switch_view(self.view.sibling(false)),
+            "next-sibling" => self.switch_view(self.view.sibling(true)),
             "running" if on_containers => {
                 self.running_only = !self.running_only;
                 self.reapply_list_filter();
@@ -413,6 +436,16 @@ impl App {
     /// preserved on its own `TableDataState`, so no reset is needed here.
     const fn switch_view(&mut self, kind: ResourceKind) {
         self.view = kind;
+    }
+
+    const fn clear_list_column_selection(&mut self) -> bool {
+        let view = match self.view {
+            ResourceKind::Containers => &mut self.containers.view,
+            ResourceKind::Images => &mut self.images.view,
+            ResourceKind::Volumes => &mut self.volumes.view,
+            ResourceKind::Networks => &mut self.networks.view,
+        };
+        TableNavigationHandler::clear_column_selection(view)
     }
 
     fn navigate(&mut self, nav: Nav) {
@@ -634,7 +667,10 @@ mod tests {
     use core::time::Duration;
     use std::time::Instant;
 
-    use k9tui::{theme, theme_source, widgets::table::TableDataState};
+    use k9tui::{
+        theme, theme_source,
+        widgets::table::{TableData, TableDataState},
+    };
     use ratatui::{
         backend::TestBackend, buffer::Cell, style::Color, text::Line,
     };
@@ -845,6 +881,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn bracket_keys_cycle_resource_kinds() {
+        let mut app = app();
+        let mut t = term();
+        assert_eq!(app.view, ResourceKind::Containers);
+        app.on_key_event(char_key(']'), &mut t).unwrap();
+        assert_eq!(app.view, ResourceKind::Images);
+        app.on_key_event(char_key(']'), &mut t).unwrap();
+        assert_eq!(app.view, ResourceKind::Volumes);
+        app.on_key_event(char_key(']'), &mut t).unwrap();
+        assert_eq!(app.view, ResourceKind::Networks);
+        app.on_key_event(char_key(']'), &mut t).unwrap();
+        assert_eq!(app.view, ResourceKind::Containers);
+        app.on_key_event(char_key('['), &mut t).unwrap();
+        assert_eq!(app.view, ResourceKind::Networks);
+    }
+
+    #[tokio::test]
     async fn search_typing_ignores_remapped_nav() {
         let mut app = app();
         let mut t = term();
@@ -866,11 +919,87 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn left_and_right_stay_off_the_list() {
+    async fn left_right_and_column_jumps_move_on_the_list() {
         let mut app = app();
         let mut t = term();
-        app.on_key_event(char_key('h'), &mut t).unwrap();
         assert_eq!(app.containers.view.state.selected_column(), None);
+
+        app.on_key_event(key(KeyCode::Right), &mut t).unwrap();
+        assert_eq!(app.containers.view.state.selected_column(), Some(0));
+        app.on_key_event(key(KeyCode::Right), &mut t).unwrap();
+        assert_eq!(app.containers.view.state.selected_column(), Some(1));
+
+        app.on_key_event(char_key('$'), &mut t).unwrap();
+        assert_eq!(
+            app.containers.view.state.selected_column(),
+            Some(ContainerRow::cols().len() - 1)
+        );
+        app.on_key_event(char_key('0'), &mut t).unwrap();
+        assert_eq!(app.containers.view.state.selected_column(), Some(0));
+
+        app.on_key_event(key(KeyCode::Left), &mut t).unwrap();
+        assert_eq!(
+            app.containers.view.state.selected_column(),
+            Some(ContainerRow::cols().len() - 1)
+        );
+
+        app.on_key_event(key(KeyCode::Esc), &mut t).unwrap();
+        assert_eq!(
+            app.containers.view.state.selected_column(),
+            None,
+            "Esc leaves column focus"
+        );
+    }
+
+    #[tokio::test]
+    async fn l_still_opens_logs_not_column_right() {
+        let mut app = app();
+        let mut t = term();
+        app.on_key_event(char_key('l'), &mut t).unwrap();
+        assert!(matches!(app.state, AppState::Logs { .. }));
+        assert_eq!(app.containers.view.state.selected_column(), None);
+    }
+
+    #[tokio::test]
+    async fn column_nav_is_live_on_resources_and_processes() {
+        let keymap = app().config.keymap;
+        for screen in ["resources", "processes"] {
+            assert_eq!(
+                keymap.nav(screen, KeyCode::Left),
+                Some(Nav::Left),
+                "{screen}"
+            );
+            assert_eq!(
+                keymap.nav(screen, KeyCode::Right),
+                Some(Nav::Right),
+                "{screen}"
+            );
+            assert_eq!(
+                keymap.nav(screen, KeyCode::Char('h')),
+                None,
+                "{screen}: h is not column-left (no half-vim without l)"
+            );
+            assert_eq!(
+                keymap.nav(screen, KeyCode::Char('w')),
+                None,
+                "{screen}: w is not column-right"
+            );
+            assert_eq!(
+                keymap.nav(screen, KeyCode::Char('0')),
+                Some(Nav::FirstColumn),
+                "{screen}"
+            );
+            assert_eq!(
+                keymap.nav(screen, KeyCode::Char('$')),
+                Some(Nav::LastColumn),
+                "{screen}"
+            );
+        }
+        assert_eq!(
+            keymap.nav("list", KeyCode::Char('l')),
+            None,
+            "l stays logs on containers"
+        );
     }
 
     #[tokio::test]

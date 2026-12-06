@@ -70,10 +70,11 @@ impl App<'_> {
             idle_hint
         });
 
+        let top_h = if self.fullscreen { 0 } else { TOPBAR_HEIGHT };
         let layout = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(TOPBAR_HEIGHT),
+                Constraint::Length(top_h),
                 Constraint::Min(0),
                 Constraint::Length(FOOTER_HEIGHT),
             ])
@@ -87,56 +88,62 @@ impl App<'_> {
             self.database_explorer.state,
             DatabaseExplorerState::Connections
         );
-        let global = self.config.bar(if on_connection_list {
-            "global-connections"
-        } else {
-            "global-explorer"
-        });
-
-        let (connection, build_info, recent_hotkeys) = if on_connection_list {
-            (
-                &Connection::default(),
-                Some(self.build_info.clone()),
-                Vec::new(),
-            )
-        } else {
-            (
-                &self.database_explorer.connection,
-                None,
-                self.database_explorer
-                    .recent_table_hotkeys(&self.config.keymap),
-            )
-        };
-
-        let summary = connection.summary_stack();
-
-        let mut hotkey_bar = if self.state == AppState::DatabaseConnected {
-            database_bar(&self.config, self.database_explorer.connection.r#type)
-        } else {
-            self.config.bar("connections")
-        };
-        if matches!(
-            self.database_explorer.state,
-            DatabaseExplorerState::TableData(_, _)
-        ) {
-            hotkey_bar.extend(self.config.bar(if self.is_cell_editing() {
-                "cell-edit"
+        if !self.fullscreen {
+            let global = self.config.bar(if on_connection_list {
+                "global-connections"
             } else {
-                "table-data"
-            }));
-        }
+                "global-explorer"
+            });
 
-        frame.render_widget(
-            TopBarView {
-                summary: &summary,
-                recent_hotkeys: recent_hotkeys.as_slice(),
-                hotkeys: &hotkey_bar,
-                global_hotkeys: global.as_slice(),
-                app_name: APP_NAME,
-                build_info,
-            },
-            top_area,
-        );
+            let (connection, build_info, recent_hotkeys) = if on_connection_list
+            {
+                (
+                    &Connection::default(),
+                    Some(self.build_info.clone()),
+                    Vec::new(),
+                )
+            } else {
+                (
+                    &self.database_explorer.connection,
+                    None,
+                    self.database_explorer
+                        .recent_table_hotkeys(&self.config.keymap),
+                )
+            };
+
+            let summary = connection.summary_stack();
+
+            let mut hotkey_bar = if self.state == AppState::DatabaseConnected {
+                database_bar(
+                    &self.config,
+                    self.database_explorer.connection.r#type,
+                )
+            } else {
+                self.config.bar("connections")
+            };
+            if matches!(
+                self.database_explorer.state,
+                DatabaseExplorerState::TableData(_, _)
+            ) {
+                hotkey_bar.extend(self.config.bar(if self.is_cell_editing() {
+                    "cell-edit"
+                } else {
+                    "table-data"
+                }));
+            }
+
+            frame.render_widget(
+                TopBarView {
+                    summary: &summary,
+                    recent_hotkeys: recent_hotkeys.as_slice(),
+                    hotkeys: &hotkey_bar,
+                    global_hotkeys: global.as_slice(),
+                    app_name: APP_NAME,
+                    build_info,
+                },
+                top_area,
+            );
+        }
 
         if self.editor.is_some() {
             let block = Block::bordered()

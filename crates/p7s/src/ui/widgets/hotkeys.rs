@@ -11,14 +11,19 @@ pub fn list_hotkeys() -> Vec<Hotkey> {
         Hotkey::new('d', "describe"),
         Hotkey::new('i', "system info"),
         Hotkey::new('u', "% / values"),
-        Hotkey::new('f', "follow"),
+        Hotkey::new('C', "name/cmdline"),
+        Hotkey::new('F', "follow"),
         Hotkey::new('K', "signal"),
         Hotkey::new(':', "command"),
     ]
 }
 
 pub fn global_hotkeys() -> Vec<Hotkey> {
-    vec![Hotkey::new('/', "search"), Hotkey::new('q', "quit")]
+    vec![
+        Hotkey::new('/', "search"),
+        Hotkey::new('q', "quit"),
+        Hotkey::new('f', "fullscreen"),
+    ]
 }
 
 /// Hotkeys shown while the system panel is open.

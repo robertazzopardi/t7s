@@ -101,6 +101,30 @@ impl App {
         }
     }
 
+    /// Focus the previous or next session in list order, wrapping.
+    pub(crate) fn focus_sibling(&mut self, next: bool) {
+        let n = self.mux.sessions_by_id.len();
+        if n == 0 {
+            return;
+        }
+        let cur = match self.view {
+            View::Agent => self.mux.focused.and_then(|id| {
+                self.mux.sessions_by_id.iter().position(|s| s.id == id)
+            }),
+            View::Sessions => self.selected_index(),
+        }
+        .unwrap_or(0);
+        let i = if next {
+            (cur + 1) % n
+        } else {
+            (cur + n - 1) % n
+        };
+        let Some(id) = self.mux.sessions_by_id.get(i).map(|s| s.id) else {
+            return;
+        };
+        self.focus_session(id);
+    }
+
     /// Kill the child by dropping its PTY. The row stays as `Exited` with
     /// the sentinel code `KILLED_CODE` until forgotten or restarted.
     pub(crate) fn kill_session(&mut self, id: SessionId) {

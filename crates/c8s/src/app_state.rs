@@ -33,6 +33,28 @@ pub enum ResourceKind {
     Networks,
 }
 
+impl ResourceKind {
+    /// Next or previous resource kind, wrapping at the ends.
+    #[must_use]
+    pub const fn sibling(self, next: bool) -> Self {
+        if next {
+            match self {
+                Self::Containers => Self::Images,
+                Self::Images => Self::Volumes,
+                Self::Volumes => Self::Networks,
+                Self::Networks => Self::Containers,
+            }
+        } else {
+            match self {
+                Self::Containers => Self::Networks,
+                Self::Images => Self::Containers,
+                Self::Volumes => Self::Images,
+                Self::Networks => Self::Volumes,
+            }
+        }
+    }
+}
+
 impl Display for ResourceKind {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

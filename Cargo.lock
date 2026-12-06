@@ -302,6 +302,7 @@ dependencies = [
  "insta",
  "k9tui",
  "ratatui",
+ "serde_json",
  "tokio",
 ]
 

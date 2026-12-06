@@ -33,6 +33,8 @@ recent-2 = "2"
 recent-3 = "3"
 recent-4 = "4"
 recent-5 = "5"
+prev-sibling = "["
+next-sibling = "]"
 cell-cancel = "esc"
 cell-done = "enter"
 cell-next = "tab"
@@ -52,18 +54,21 @@ hotkeys = [
 hidden = [
   "reconnect", "copy", "copy-row", "width", "help", "quit", "back", "drill",
   "down", "up", "left", "right", "top", "bottom", "first-column", "last-column",
+  "fullscreen",
 ]
 
 [d7s.screens.global-connections]
 hotkeys = [
   { action = "help", label = "Help" },
   { action = "quit", label = "Quit" },
+  { action = "fullscreen", label = "Fullscreen" },
 ]
 
 [d7s.screens.global-explorer]
 hotkeys = [
   { action = "help", label = "Help" },
   { action = "back", label = "Back" },
+  { action = "fullscreen", label = "Fullscreen" },
 ]
 
 [d7s.screens.database]
@@ -81,7 +86,9 @@ hotkeys = [
 hidden = [
   "copy-row", "width", "help", "quit", "back", "drill",
   "recent-1", "recent-2", "recent-3", "recent-4", "recent-5",
+  "prev-sibling", "next-sibling",
   "down", "up", "left", "right", "top", "bottom", "first-column", "last-column",
+  "fullscreen",
 ]
 
 [d7s.screens.table-data]
@@ -98,7 +105,9 @@ hidden = [
   "activity", "query-log", "copy-row", "width", "help", "quit", "back", "drill",
   "refresh", "jump-row", "toggle-select",
   "recent-1", "recent-2", "recent-3", "recent-4", "recent-5",
+  "prev-sibling", "next-sibling",
   "down", "up", "left", "right", "top", "bottom", "first-column", "last-column",
+  "fullscreen",
 ]
 
 [d7s.screens.cell-edit]
@@ -118,17 +127,19 @@ hidden = [
   "copy", "activity", "query-log", "copy-row", "watch", "export", "width",
   "help", "quit", "back", "drill",
   "recent-1", "recent-2", "recent-3", "recent-4", "recent-5",
+  "prev-sibling", "next-sibling",
   "down", "up", "left", "right", "top", "bottom", "first-column", "last-column",
+  "fullscreen",
 ]
 
 [d7s.screens.help]
-hidden = ["help", "quit", "back", "down", "up", "left", "right", "top", "bottom"]
+hidden = ["help", "quit", "back", "down", "up", "left", "right", "top", "bottom", "fullscreen"]
 
 [d7s.screens.describe]
-hidden = ["describe", "search", "quit", "back", "down", "up", "left", "right", "top", "bottom"]
+hidden = ["describe", "search", "quit", "back", "down", "up", "left", "right", "top", "bottom", "fullscreen"]
 
 [d7s.screens.query-log]
-hidden = ["query-log", "quit", "back", "down", "up", "left", "right", "top", "bottom"]
+hidden = ["query-log", "quit", "back", "down", "up", "left", "right", "top", "bottom", "fullscreen"]
 
 [d7s.help.global]
 title = "Global"

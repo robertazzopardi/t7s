@@ -49,8 +49,9 @@ impl App {
 
     pub fn render(&mut self, frame: &mut Frame) {
         theme::paint_background(frame);
+        let top_h = if self.fullscreen { 0 } else { TOPBAR_HEIGHT };
         let layout = Layout::vertical([
-            Constraint::Length(TOPBAR_HEIGHT),
+            Constraint::Length(top_h),
             Constraint::Min(0),
             Constraint::Length(FOOTER_HEIGHT),
         ])
@@ -61,29 +62,31 @@ impl App {
 
         // Read the sessions, not the table: the table is stale outside the sessions view.
         let n = self.mux.sessions_by_id.len();
-        let hotkeys = self.config.bar(if self.view == View::Agent {
-            "agent"
-        } else {
-            "sessions"
-        });
-        // In the agent view q goes to the agent; its bar lists the chords.
-        let global = if self.view == View::Agent {
-            Vec::new()
-        } else {
-            self.config.bar("global")
-        };
-        let recent = self.recent_hotkeys();
-        frame.render_widget(
-            TopBarView {
-                summary: &format!("Sessions: {n}"),
-                recent_hotkeys: &recent,
-                hotkeys: &hotkeys,
-                global_hotkeys: &global,
-                app_name: APP_NAME,
-                build_info: Some(self.build_info.clone()),
-            },
-            top_area,
-        );
+        if !self.fullscreen {
+            let hotkeys = self.config.bar(if self.view == View::Agent {
+                "agent"
+            } else {
+                "sessions"
+            });
+            // In the agent view q goes to the agent; its bar lists the chords.
+            let global = if self.view == View::Agent {
+                Vec::new()
+            } else {
+                self.config.bar("global")
+            };
+            let recent = self.recent_hotkeys();
+            frame.render_widget(
+                TopBarView {
+                    summary: &format!("Sessions: {n}"),
+                    recent_hotkeys: &recent,
+                    hotkeys: &hotkeys,
+                    global_hotkeys: &global,
+                    app_name: APP_NAME,
+                    build_info: Some(self.build_info.clone()),
+                },
+                top_area,
+            );
+        }
 
         let agent = match (self.view, self.mux.focused) {
             (View::Agent, Some(id)) => self.session_mut(id),

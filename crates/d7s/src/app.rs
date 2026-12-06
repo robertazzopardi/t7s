@@ -140,6 +140,8 @@ pub struct App<'a> {
     pub(crate) pending_nav: Option<PendingNav>,
     /// `W`: session-wide column layout (Fit / Content) for every data table.
     pub(crate) column_width_mode: ColumnWidthMode,
+    /// Hide the top bar so main content uses the full height.
+    pub(crate) fullscreen: bool,
 }
 
 impl Default for App<'_> {
@@ -178,6 +180,7 @@ impl Default for App<'_> {
             latest_connect_key: None,
             pending_nav: None,
             column_width_mode: ColumnWidthMode::Fit,
+            fullscreen: false,
         }
     }
 }

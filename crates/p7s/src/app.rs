@@ -24,7 +24,7 @@ use crate::{
     command::{Command, resolve},
     error::Result,
     proc::{
-        ProcessRow, SortKey, SystemInfo,
+        CommandDisplay, ProcessRow, SortKey, SystemInfo,
         monitor::{ProcessSource, Snapshot},
         signals, sort_rows,
     },
@@ -82,14 +82,21 @@ pub struct App {
     pub(crate) describe_viewport_height: usize,
     /// Top-bar stats show sizes and core counts instead of percentages.
     pub(crate) absolute_stats: bool,
+    /// COMMAND column: short name vs full cmdline.
+    pub(crate) command_display: CommandDisplay,
     pub(crate) bg_tx: UnboundedSender<BackgroundEvent>,
     pub(crate) bg_rx: UnboundedReceiver<BackgroundEvent>,
     poll_task: Option<JoinHandle<()>>,
+    /// Hide the top bar so main content uses the full height.
+    pub(crate) fullscreen: bool,
 }
 
 impl App {
     #[must_use]
-    pub fn new(source: Arc<dyn ProcessSource>) -> Self {
+    pub fn new(
+        source: Arc<dyn ProcessSource>,
+        command_display: CommandDisplay,
+    ) -> Self {
         let (bg_tx, bg_rx) = unbounded_channel();
         let sort_key = SortKey::default();
         Self {
@@ -113,9 +120,11 @@ impl App {
             describe_scroll: 0,
             describe_viewport_height: 0,
             absolute_stats: false,
+            command_display,
             bg_tx,
             bg_rx,
             poll_task: None,
+            fullscreen: false,
         }
     }
 
@@ -201,6 +210,12 @@ impl App {
     /// Re-filter and re-sort. The highlight keeps its row number, moving only
     /// when the list shrinks past it, unless a process is being followed.
     pub(crate) fn rebuild_view(&mut self) {
+        // TableData::ref_array reads ProcessRow.display; stamp before filter so
+        // `/` search matches the COMMAND text the user currently sees.
+        let mode = self.command_display;
+        for row in &mut self.all {
+            row.display = mode;
+        }
         let mut rows = filter_rows(&self.all, &self.filter);
         sort_rows(&mut rows, self.sort_key, self.sort_desc);
         // Widths only grow, so columns do not shift between polls.
@@ -236,7 +251,7 @@ impl App {
             .position(|r| r.pid == pid && r.start_time == start_time)
     }
 
-    /// `f`: pin the highlight to the selected process, or release it.
+    /// `F`: pin the highlight to the selected process, or release it.
     pub(crate) fn toggle_follow(&mut self) {
         self.following = match self.following {
             Some(_) => None,
@@ -276,6 +291,13 @@ impl App {
         } else {
             "Stats: percentages"
         });
+    }
+
+    /// `C`: switch the COMMAND column between short name and full cmdline.
+    pub(crate) fn toggle_command_display(&mut self) {
+        self.command_display = self.command_display.toggle();
+        self.rebuild_view();
+        self.set_status(format!("Command: {}", self.command_display.label()));
     }
 
     /// `d`/Enter: open the describe view for the selection.
