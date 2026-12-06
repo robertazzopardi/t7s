@@ -1,0 +1,6 @@
+# Built-in p7s settings, merged over k9tui's config.toml.
+# Users override in ~/.config/t7s/config.toml under [p7s].
+
+[p7s]
+# COMMAND column: "name" (comm) or "cmdline" (full argv). Toggle in-app with C.
+command-display = "name"

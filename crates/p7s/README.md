@@ -10,7 +10,7 @@ just p7s-demo   # vhs + `p7s --demo` (canned data, nothing real is read)
 
 ## Features
 
-Live process list (PID, PPID, user, CPU%, MEM%, RSS, state, CPU time, command) polled with [`sysinfo`](https://crates.io/crates/sysinfo) on Linux, macOS and Windows; `/` search; sort by CPU/memory/PID/name; per-process describe; system summary (`i`); signal picker with confirmation (`K`). Keyboard-first, table-first, k9s-style.
+Live process list (PID, PPID, user, CPU%, MEM%, RSS, state, CPU time, command) polled with [`sysinfo`](https://crates.io/crates/sysinfo) on Linux, macOS and Windows; `/` search; sort by CPU/memory/PID/name; COMMAND column defaults to the short process name (`C` toggles full cmdline); per-process describe; system summary (`i`); signal picker with confirmation (`K`). Keyboard-first, table-first, k9s-style.
 
 CPU% is per core and can exceed 100% for multi-threaded processes, exactly like `top`.
 
@@ -35,10 +35,20 @@ p7s --demo   # canned data, no real processes are read
 | `u` | Switch top-bar stats between percentages and actual values |
 | `f` | Fullscreen (hide top bar) |
 | `F` | Follow the selected process (`F` or moving the highlight stops) |
+| `C` | Toggle COMMAND column between short name and full cmdline |
 | `K` / `Delete` | Signal the selected process (pick, then confirm) |
 | `q` / `Ctrl-C` | Quit |
 
 Signalling always asks first (default No), never targets p7s itself or PID 1, and re-checks the process start time so a recycled PID is refused. Signals unsupported on the platform are not offered.
+
+## Config
+
+Settings live in `~/.config/t7s/config.toml` (or `$XDG_CONFIG_HOME/t7s/config.toml`):
+
+```toml
+[p7s]
+command-display = "name"    # or "cmdline"
+```
 
 ## Views
 

@@ -38,6 +38,7 @@ impl App {
             (_, KeyCode::Char('u')) => self.toggle_stat_units(),
             (_, KeyCode::Char('f')) => self.fullscreen = !self.fullscreen,
             (_, KeyCode::Char('F')) => self.toggle_follow(),
+            (_, KeyCode::Char('C')) => self.toggle_command_display(),
             (_, KeyCode::Char('K') | KeyCode::Delete) => {
                 self.open_signal_picker();
             }
@@ -260,11 +261,15 @@ mod tests {
     use super::*;
     use crate::{
         app::App,
-        proc::monitor::{DemoSource, demo_snapshot},
+        proc::{
+            CommandDisplay,
+            monitor::{DemoSource, demo_snapshot},
+        },
     };
 
     fn app() -> App {
-        let mut app = App::new(Arc::new(DemoSource::new()));
+        let mut app =
+            App::new(Arc::new(DemoSource::new()), CommandDisplay::default());
         app.apply_snapshot(demo_snapshot());
         app
     }
@@ -341,6 +346,23 @@ mod tests {
         let out = screen(&mut app);
         assert!(out.contains("Memory: 6.0G / 16.0G"), "{out}");
         assert!(out.contains("CPU: 1.9 / 8 cores"), "{out}");
+    }
+
+    #[test]
+    fn c_toggles_command_column_between_name_and_cmdline() {
+        let mut app = app();
+        let named = screen(&mut app);
+        assert!(named.contains("node"), "{named}");
+        assert!(
+            !named.contains("node server.js"),
+            "default mode is name: {named}"
+        );
+        app.on_key_event(key(KeyCode::Char('C')));
+        let full = screen(&mut app);
+        assert!(full.contains("node server.js"), "{full}");
+        app.on_key_event(key(KeyCode::Char('C')));
+        let named_again = screen(&mut app);
+        assert!(!named_again.contains("node server.js"), "{named_again}");
     }
 
     #[test]

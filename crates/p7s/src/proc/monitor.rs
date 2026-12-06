@@ -12,7 +12,8 @@ use sysinfo::{
 };
 
 use super::{
-    ProcessRow, SystemInfo, format_cpu_time, format_size,
+    CommandDisplay, ProcessRow, SystemInfo, display_command, format_cpu_time,
+    format_size,
     signals::{SignalReport, precheck},
 };
 
@@ -201,6 +202,7 @@ fn process_row(m: &Monitor, p: &Process, total_mem: u64) -> ProcessRow {
         name: p.name().to_string_lossy().into_owned(),
         cmdline: cmdline(p),
         start_time: p.start_time(),
+        display: CommandDisplay::default(),
     }
 }
 
@@ -337,6 +339,10 @@ impl ProcessSource for DemoSource {
 
     fn detail(&self, pid: i32) -> Option<String> {
         let row = demo_snapshot().rows.into_iter().find(|r| r.pid == pid)?;
+        // Describe always shows full argv (same as SystemMonitor), not the
+        // table's COMMAND display mode.
+        let command =
+            display_command(&row.name, &row.cmdline, CommandDisplay::Cmdline);
         Some(format!(
             "PID:        {}\nName:       {}\nUser:       {}\nStatus:     \
              Sleep\nMemory:     {}\nVirtual:    {}\n\nCommand:\n  {}\n\n\
@@ -346,7 +352,7 @@ impl ProcessSource for DemoSource {
             row.user,
             format_size(row.vsz),
             format_size(row.rss),
-            row.command(),
+            command,
         ))
     }
 
@@ -459,6 +465,7 @@ fn demo_row(
         name,
         cmdline: cmd.to_string(),
         start_time: 1_700_000_000,
+        display: CommandDisplay::default(),
     }
 }
 

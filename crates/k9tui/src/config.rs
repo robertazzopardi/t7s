@@ -125,6 +125,9 @@ pub struct Config {
     pub user_text: bool,
     /// Row-number gutters count from the cursor row.
     pub relative_row_numbers: bool,
+    /// How an app shows process/command text: `"name"` or `"cmdline"`.
+    /// Interpreted by the app (p7s); other apps ignore it.
+    pub command_display: Option<String>,
     pub keymap: Keymap,
     pub screens: BTreeMap<String, Screen>,
     /// Help sections, by name.
@@ -236,6 +239,8 @@ struct Layer {
     skin: Option<String>,
     #[serde(rename = "relative-row-numbers")]
     relative_row_numbers: Option<bool>,
+    #[serde(rename = "command-display")]
+    command_display: Option<String>,
     colours: BTreeMap<String, Colour>,
     keys: BTreeMap<String, Keys>,
     screens: BTreeMap<String, ScreenLayer>,
@@ -310,6 +315,14 @@ impl Merge<'_> {
         }
         if let Some(relative) = layer.relative_row_numbers {
             self.config.relative_row_numbers = relative;
+        }
+        if let Some(display) = layer.command_display {
+            match display.as_str() {
+                "name" | "cmdline" => self.config.command_display = Some(display),
+                other => self.errors.push(format!(
+                    "[{name}] command-display must be 'name' or 'cmdline', got '{other}'"
+                )),
+            }
         }
         for (key, Colour(colour)) in layer.colours {
             if self.colour_names.contains(&key) {
@@ -451,6 +464,7 @@ pub fn resolve(
             colours: BTreeMap::new(),
             user_text: false,
             relative_row_numbers: false,
+            command_display: None,
             keymap,
             screens: BTreeMap::new(),
             help: BTreeMap::new(),
@@ -836,6 +850,27 @@ hotkeys = [
         assert!(
             fatal("[t7s]\nrelative-row-numbers = 1\n")
                 .contains("relative-row-numbers")
+        );
+    }
+
+    #[test]
+    fn command_display_accepts_name_or_cmdline() {
+        assert_eq!(ok("").command_display, None);
+        assert_eq!(
+            ok("[app]\ncommand-display = \"name\"\n")
+                .command_display
+                .as_deref(),
+            Some("name")
+        );
+        assert_eq!(
+            ok("[app]\ncommand-display = \"cmdline\"\n")
+                .command_display
+                .as_deref(),
+            Some("cmdline")
+        );
+        assert!(
+            fatal("[app]\ncommand-display = \"path\"\n")
+                .contains("command-display")
         );
     }
 

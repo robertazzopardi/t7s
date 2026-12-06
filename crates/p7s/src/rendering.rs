@@ -331,10 +331,14 @@ mod tests {
     };
 
     use super::*;
-    use crate::proc::monitor::{DemoSource, demo_snapshot};
+    use crate::proc::{
+        CommandDisplay,
+        monitor::{DemoSource, demo_snapshot},
+    };
 
     fn app() -> App {
-        let mut app = App::new(Arc::new(DemoSource::new()));
+        let mut app =
+            App::new(Arc::new(DemoSource::new()), CommandDisplay::default());
         app.apply_snapshot(demo_snapshot());
         app
     }

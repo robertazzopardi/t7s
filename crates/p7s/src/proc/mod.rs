@@ -7,6 +7,66 @@ use core::cmp::Ordering;
 
 use k9tui::widgets::table::TableData;
 
+/// How the COMMAND column picks between short name and full argv.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CommandDisplay {
+    /// Process name / `comm` (default).
+    #[default]
+    Name,
+    /// Full command line when available.
+    Cmdline,
+}
+
+impl CommandDisplay {
+    /// Parse a config value (`name` / `cmdline`); unknown → [`Self::Name`].
+    #[must_use]
+    pub fn from_config(value: Option<&str>) -> Self {
+        match value {
+            Some("cmdline") => Self::Cmdline,
+            _ => Self::Name,
+        }
+    }
+
+    /// Flip between the two modes.
+    #[must_use]
+    pub const fn toggle(self) -> Self {
+        match self {
+            Self::Name => Self::Cmdline,
+            Self::Cmdline => Self::Name,
+        }
+    }
+
+    /// Status-line / hotkey label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Name => "name",
+            Self::Cmdline => "cmdline",
+        }
+    }
+}
+
+/// Text for the COMMAND column given `name`, `cmdline`, and display mode.
+///
+/// Empty preferred field falls back to the other.
+#[must_use]
+pub fn display_command(
+    name: &str,
+    cmdline: &str,
+    mode: CommandDisplay,
+) -> String {
+    let (preferred, fallback) = match mode {
+        CommandDisplay::Name => (name.trim(), cmdline.trim()),
+        CommandDisplay::Cmdline => (cmdline.trim(), name.trim()),
+    };
+    if preferred.is_empty() {
+        fallback
+    } else {
+        preferred
+    }
+    .to_string()
+}
+
 /// One row in the process table.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ProcessRow {
@@ -30,17 +90,15 @@ pub struct ProcessRow {
     pub cmdline: String,
     /// Start time, seconds since the epoch; used to detect PID reuse.
     pub start_time: u64,
+    /// How [`Self::command`] chooses between name and cmdline.
+    pub display: CommandDisplay,
 }
 
 impl ProcessRow {
-    /// Text for the COMMAND column: the full command line, else the name.
+    /// Text for the COMMAND column per [`Self::display`].
     #[must_use]
     pub fn command(&self) -> String {
-        if self.cmdline.trim().is_empty() {
-            self.name.clone()
-        } else {
-            self.cmdline.clone()
-        }
+        display_command(&self.name, &self.cmdline, self.display)
     }
 }
 
@@ -291,10 +349,47 @@ mod tests {
     }
 
     #[test]
-    fn command_falls_back_to_name_when_cmdline_empty() {
+    fn display_command_prefers_mode_with_fallback() {
+        assert_eq!(
+            display_command(
+                "nginx",
+                "/usr/sbin/nginx -g daemon off;",
+                CommandDisplay::Name
+            ),
+            "nginx"
+        );
+        assert_eq!(
+            display_command(
+                "nginx",
+                "/usr/sbin/nginx -g daemon off;",
+                CommandDisplay::Cmdline
+            ),
+            "/usr/sbin/nginx -g daemon off;"
+        );
+        assert_eq!(
+            display_command("", "/usr/sbin/nginx", CommandDisplay::Name),
+            "/usr/sbin/nginx"
+        );
+        assert_eq!(
+            display_command("kthreadd", "", CommandDisplay::Cmdline),
+            "kthreadd"
+        );
+        assert_eq!(CommandDisplay::from_config(None), CommandDisplay::Name);
+        assert_eq!(
+            CommandDisplay::from_config(Some("cmdline")),
+            CommandDisplay::Cmdline
+        );
+        assert_eq!(CommandDisplay::Name.toggle(), CommandDisplay::Cmdline);
+    }
+
+    #[test]
+    fn command_uses_display_mode() {
         let mut r = row(1, "kthreadd", 0.0, 0);
         assert_eq!(r.command(), "kthreadd");
         r.cmdline = "nginx -g daemon off;".to_string();
+        r.name = "nginx".into();
+        assert_eq!(r.command(), "nginx");
+        r.display = CommandDisplay::Cmdline;
         assert_eq!(r.command(), "nginx -g daemon off;");
     }
 
@@ -341,6 +436,7 @@ mod tests {
             name: "nginx".into(),
             cmdline: "nginx -g daemon off;".into(),
             start_time: 5,
+            display: CommandDisplay::Name,
         };
         assert_eq!(ProcessRow::cols(), COLUMNS.to_vec());
         assert_eq!(r.num_columns(), 9);
@@ -355,8 +451,14 @@ mod tests {
                 "1.5K".to_string(),
                 "R".to_string(),
                 "1:05".to_string(),
-                "nginx -g daemon off;".to_string(),
+                "nginx".to_string(),
             ]
+        );
+        let mut full = r;
+        full.display = CommandDisplay::Cmdline;
+        assert_eq!(
+            full.ref_array().last().map(String::as_str),
+            Some("nginx -g daemon off;")
         );
         assert_eq!(ProcessRow::fill_column(), Some(COMMAND_COL));
     }
