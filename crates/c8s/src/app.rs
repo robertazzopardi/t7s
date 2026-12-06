@@ -541,7 +541,7 @@ impl App {
         }
         match read()? {
             Event::Key(key) if key.kind == KeyEventKind::Press => {
-                self.on_key_event(key, terminal)?;
+                self.on_key_event(key, terminal);
             }
             Event::Paste(text) => self.handle_paste(&text),
             Event::Key(_)
@@ -1100,8 +1100,7 @@ mod tests {
                 pty: sleep_pty(),
             };
             let mut t = Terminal::new(TestBackend::new(80, 24)).unwrap();
-            app.on_key_event(KeyEvent::from(KeyCode::Esc), &mut t)
-                .unwrap();
+            app.on_key_event(KeyEvent::from(KeyCode::Esc), &mut t);
             assert!(matches!(app.state, AppState::List));
             assert_eq!(app.status_line.message(), "Exec session ended");
         }

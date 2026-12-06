@@ -664,7 +664,7 @@ mod tests {
         let mut terminal =
             Terminal::new(TestBackend::new(120, 24)).expect("test terminal");
         let key = KeyEvent::new(code, KeyModifiers::NONE);
-        app.on_key_event(key, &mut terminal).expect("key");
+        app.on_key_event(key, &mut terminal);
     }
 
     fn describe_app(text: &str) -> App {
