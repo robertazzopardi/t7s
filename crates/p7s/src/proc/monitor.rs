@@ -12,7 +12,7 @@ use sysinfo::{
 };
 
 use super::{
-    ProcessRow, SystemInfo, format_cpu_time, format_size,
+    CommandDisplay, ProcessRow, SystemInfo, format_cpu_time, format_size,
     signals::{SignalReport, precheck},
 };
 
@@ -201,6 +201,7 @@ fn process_row(m: &Monitor, p: &Process, total_mem: u64) -> ProcessRow {
         name: p.name().to_string_lossy().into_owned(),
         cmdline: cmdline(p),
         start_time: p.start_time(),
+        display: CommandDisplay::default(),
     }
 }
 
@@ -459,6 +460,7 @@ fn demo_row(
         name,
         cmdline: cmd.to_string(),
         start_time: 1_700_000_000,
+        display: CommandDisplay::default(),
     }
 }
 

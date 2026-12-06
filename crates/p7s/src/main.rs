@@ -13,6 +13,7 @@ mod app_state;
 mod command;
 mod error;
 mod event_handlers;
+mod keymap;
 mod proc;
 mod rendering;
 mod ui;
@@ -22,7 +23,12 @@ use crossterm::{
     event::{DisableBracketedPaste, EnableBracketedPaste},
     execute,
 };
-use proc::monitor::{DemoSource, ProcessSource, SystemMonitor};
+use k9tui::config::load_or_exit;
+use keymap::SPEC;
+use proc::{
+    CommandDisplay,
+    monitor::{DemoSource, ProcessSource, SystemMonitor},
+};
 
 fn print_usage() {
     eprintln!(
@@ -67,6 +73,9 @@ fn parse_args() -> bool {
 #[tokio::main]
 async fn main() -> error::Result<()> {
     let demo = parse_args();
+    let config = load_or_exit(&SPEC);
+    let command_display =
+        CommandDisplay::from_config(config.command_display.as_deref());
 
     let terminal = ratatui::init();
     execute!(stdout(), EnableBracketedPaste)?;
@@ -81,7 +90,7 @@ async fn main() -> error::Result<()> {
     } else {
         Arc::new(SystemMonitor::new()?)
     };
-    let mut app = App::new(source);
+    let mut app = App::new(source, command_display);
     let result = app.run(terminal);
 
     let _ = execute!(stdout(), DisableBracketedPaste);
