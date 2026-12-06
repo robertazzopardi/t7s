@@ -579,7 +579,8 @@ mod tests {
         let id = app.mux.sessions_by_id[0].id;
         type_str(&mut app, "echo $((20+22))");
         press(&mut app, KeyCode::Enter);
-        wait_screen(&mut app, id, "\n42");
+        // Prompt shape varies (`\n42` vs `\n$ 42`); the result is enough.
+        wait_screen(&mut app, id, "42");
     }
 
     #[test]
@@ -611,7 +612,14 @@ mod tests {
     #[test]
     fn back_chord_leaves_agent_view_and_digit_reenters() {
         let mut app = App::new();
-        app.create_session("one", &SH, &tmp());
+        assert!(app.create_session("one", &SH, &tmp()));
+        let id = app.mux.sessions_by_id[0].id;
+        // Windows runners can spawn a shell that exits before the first key.
+        wait_screen(&mut app, id, "$");
+        assert!(
+            !app.mux.sessions_by_id[0].is_exited(),
+            "shell must still be alive for Esc passthrough"
+        );
         press(&mut app, KeyCode::Esc);
         assert_eq!(app.view, View::Agent, "Esc goes to a running agent");
         ctrl(&mut app, ']');
@@ -629,7 +637,7 @@ mod tests {
         app.create_session("one", &SH, &tmp());
         let id = app.mux.sessions_by_id[0].id;
         app.on_paste("echo $((20+24))\n");
-        wait_screen(&mut app, id, "\n44");
+        wait_screen(&mut app, id, "44");
     }
 
     #[test]

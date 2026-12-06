@@ -381,6 +381,8 @@ mod tests {
         assert_eq!(got, saved);
     }
 
+    // Needs a long-lived POSIX child; Windows smoke has no reliable `/bin/sh sleep`.
+    #[cfg(unix)]
     #[test]
     fn quit_saves_live_session_as_killed() {
         static SLEEP: AgentProfile = AgentProfile {
