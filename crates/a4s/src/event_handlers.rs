@@ -637,6 +637,39 @@ mod tests {
         }
 
         #[test]
+        fn agent_view_leaves_when_pty_exits() {
+            let mut app = App::new();
+            assert!(app.create_session("gone", &EXIT3, &tmp()));
+            assert_eq!(app.view, View::Agent);
+            let id = app.mux.sessions_by_id[0].id;
+            wait_exited(&mut app, id);
+            assert_eq!(app.view, View::Sessions, "auto-leave on PTY exit");
+            assert_eq!(
+                app.mux.sessions_by_id.len(),
+                1,
+                "row stays restartable"
+            );
+            assert!(app.mux.sessions_by_id[0].is_exited());
+            assert_eq!(app.status_line.message(), "gone exited (3)");
+        }
+
+        #[test]
+        fn reopening_exited_session_stays_in_agent() {
+            let mut app = App::new();
+            assert!(app.create_session("gone", &EXIT3, &tmp()));
+            let id = app.mux.sessions_by_id[0].id;
+            wait_exited(&mut app, id);
+            app.focus_session(id);
+            assert_eq!(app.view, View::Agent);
+            app.on_tick();
+            assert_eq!(
+                app.view,
+                View::Agent,
+                "already-exited stays inspectable"
+            );
+        }
+
+        #[test]
         fn bell_only_for_background_session_turning_blocked() {
             let mut app = App::new();
             app.create_session("one", &SH, &tmp());
