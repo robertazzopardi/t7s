@@ -1,4 +1,6 @@
-use crossterm::event::{KeyEvent, KeyEventKind, MouseEvent, MouseEventKind};
+use crossterm::event::{
+    KeyCode, KeyEvent, KeyEventKind, MouseEvent, MouseEventKind,
+};
 use k9tui::{
     event::is_ctrl_c,
     keymap::plain,
@@ -179,6 +181,13 @@ impl App {
         // Plain or Ctrl, as the top bar advertises `Ctrl+N`.
         if let Some(n) = chords::digit_focus(key, DigitPolicy::Sessions) {
             self.focus_nth(n);
+            return;
+        }
+        if plain(key) == KeyCode::Esc
+            && TableNavigationHandler::clear_column_selection(
+                &mut self.sessions.view,
+            )
+        {
             return;
         }
         let screen = "sessions";

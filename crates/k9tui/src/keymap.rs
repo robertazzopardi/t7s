@@ -63,6 +63,9 @@ pub enum Nav {
     Bottom,
     FirstColumn,
     LastColumn,
+    /// Drop column focus (leave "horizontal mode"). Esc via
+    /// [`crate::widgets::navigation::TableNavigationHandler::clear_column_selection`].
+    ClearColumn,
     PageUp,
     PageDown,
 }

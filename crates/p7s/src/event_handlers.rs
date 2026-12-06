@@ -28,6 +28,13 @@ impl App {
         if self.on_key_filter_or_quit(key) {
             return;
         }
+        if key.code == KeyCode::Esc
+            && TableNavigationHandler::clear_column_selection(
+                &mut self.processes.view,
+            )
+        {
+            return;
+        }
         match (key.modifiers, key.code) {
             (_, KeyCode::Char('c')) => self.set_sort(SortKey::Cpu),
             (_, KeyCode::Char('m')) => self.set_sort(SortKey::Mem),
