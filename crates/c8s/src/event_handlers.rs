@@ -67,6 +67,13 @@ impl App {
     }
 
     fn on_key_processes(&mut self, key: KeyEvent) {
+        if plain(key) == KeyCode::Esc
+            && TableNavigationHandler::clear_column_selection(
+                &mut self.processes.view,
+            )
+        {
+            return;
+        }
         match self.config.keymap.action("processes", plain(key)) {
             "quit" | "back" => self.close_processes(),
             "fullscreen" => self.fullscreen = !self.fullscreen,
@@ -145,7 +152,11 @@ impl App {
                 Some(Nav::Top) => self.describe_scroll = 0,
                 Some(Nav::Bottom) => self.describe_scroll = max_start,
                 Some(
-                    Nav::Left | Nav::Right | Nav::FirstColumn | Nav::LastColumn,
+                    Nav::Left
+                    | Nav::Right
+                    | Nav::FirstColumn
+                    | Nav::LastColumn
+                    | Nav::ClearColumn,
                 )
                 | None => {}
             },
@@ -361,6 +372,10 @@ impl App {
             return Ok(());
         }
 
+        if plain(key) == KeyCode::Esc && self.clear_list_column_selection() {
+            return Ok(());
+        }
+
         let screen = self.list_screen();
         let on_containers = self.view == ResourceKind::Containers;
         match self.config.keymap.action(screen, plain(key)) {
@@ -421,6 +436,16 @@ impl App {
     /// preserved on its own `TableDataState`, so no reset is needed here.
     const fn switch_view(&mut self, kind: ResourceKind) {
         self.view = kind;
+    }
+
+    fn clear_list_column_selection(&mut self) -> bool {
+        let view = match self.view {
+            ResourceKind::Containers => &mut self.containers.view,
+            ResourceKind::Images => &mut self.images.view,
+            ResourceKind::Volumes => &mut self.volumes.view,
+            ResourceKind::Networks => &mut self.networks.view,
+        };
+        TableNavigationHandler::clear_column_selection(view)
     }
 
     fn navigate(&mut self, nav: Nav) {
@@ -916,6 +941,13 @@ mod tests {
         assert_eq!(
             app.containers.view.state.selected_column(),
             Some(ContainerRow::cols().len() - 1)
+        );
+
+        app.on_key_event(key(KeyCode::Esc), &mut t).unwrap();
+        assert_eq!(
+            app.containers.view.state.selected_column(),
+            None,
+            "Esc leaves column focus"
         );
     }
 

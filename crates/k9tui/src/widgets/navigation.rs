@@ -13,6 +13,16 @@ impl TableNavigationHandler {
         model.items.first().map_or(0, TableData::num_columns)
     }
 
+    /// Leave horizontal/column focus. Returns `true` if a column was focused
+    /// (caller should treat Esc/back as consumed).
+    pub fn clear_column_selection(view: &mut TableViewState) -> bool {
+        if view.state.selected_column().is_none() {
+            return false;
+        }
+        view.state.select_column(None);
+        true
+    }
+
     /// Wraps the selection for a `TableState` - going past the end wraps to the beginning and vice versa
     pub const fn wrap_rows<T: TableData>(state: &mut TableState, items: &[T]) {
         if let Some(selected) = state.selected() {
@@ -144,6 +154,9 @@ impl TableNavigationHandler {
                 let last = num_cols - 1;
                 view.state.select_column(Some(last));
                 view.column_offset = last;
+            }
+            Nav::ClearColumn => {
+                Self::clear_column_selection(view);
             }
             // Handled by views that scroll vertically.
             Nav::PageUp | Nav::PageDown => {}
@@ -347,5 +360,24 @@ mod tests {
         );
         assert_eq!(table.view.state.selected_column(), None);
         assert_eq!(table.view.column_offset, 0);
+    }
+
+    #[test]
+    fn clear_column_selection_leaves_horizontal_mode() {
+        let mut table = TableDataState::new(wide_rows());
+        assert!(!TableNavigationHandler::clear_column_selection(
+            &mut table.view
+        ));
+        table.view.state.select_column(Some(2));
+        assert!(TableNavigationHandler::clear_column_selection(
+            &mut table.view
+        ));
+        assert_eq!(table.view.state.selected_column(), None);
+        TableNavigationHandler::navigate_table(
+            &table.model,
+            &mut table.view,
+            Nav::ClearColumn,
+        );
+        assert_eq!(table.view.state.selected_column(), None);
     }
 }
