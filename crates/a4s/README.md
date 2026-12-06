@@ -2,6 +2,12 @@
 
 Part of [t7s](https://github.com/robertazzopardi/t7s). k9s-style TUI for running CLI coding agents side by side on [Ratatui](https://ratatui.rs) / [k9tui](https://crates.io/crates/k9tui).
 
+![a4s](https://raw.githubusercontent.com/robertazzopardi/t7s/main/crates/a4s/demo.gif)
+
+```sh
+just a4s-demo   # vhs + real shell PTYs; isolated HOME, nothing real is touched
+```
+
 ## Features
 
 - Run several CLI coding agents (Claude Code, Codex, a shell, ...) at once, each in its own PTY.

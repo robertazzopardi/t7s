@@ -78,6 +78,16 @@ p7s-demo:
     cargo build --release --locked -p p7s
     cd crates/p7s && vhs demo.tape
 
+# a4s demo uses real shell PTYs with isolated HOME/XDG_STATE_HOME.
+# Workdir is /tmp/a4s-demo-work so a4s does not adopt this git repo.
+a4s-demo:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rm -rf crates/a4s/.demo-home /tmp/a4s-demo-work
+    mkdir -p crates/a4s/.demo-home/state /tmp/a4s-demo-work
+    cargo build --release --locked -p a4s
+    cd crates/a4s && vhs demo.tape
+
 docker-up:
     cd crates/d7s && docker compose up -d
 
