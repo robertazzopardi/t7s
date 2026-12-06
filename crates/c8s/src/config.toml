@@ -113,12 +113,7 @@ hotkeys = [
   { action = "back", label = "back" },
   { action = "quit", label = "back" },
 ]
-<<<<<<< HEAD
-hidden = ["fullscreen"]
-||||||| parent of ab18e62 (feat(c8s,k9tui): horizontal column navigation for tables)
-=======
-hidden = ["left", "right", "first-column", "last-column"]
->>>>>>> ab18e62 (feat(c8s,k9tui): horizontal column navigation for tables)
+hidden = ["left", "right", "first-column", "last-column", "fullscreen"]
 
 [c8s.screens.describe]
 hotkeys = [
