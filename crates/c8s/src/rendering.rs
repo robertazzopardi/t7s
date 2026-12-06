@@ -95,12 +95,11 @@ impl App {
         let AppState::Exec { pty, .. } = &mut self.state else {
             return;
         };
-        let pty = Some(pty);
         render_terminal(
             frame,
             content_area,
             block,
-            pty,
+            Some(pty),
             true,
             "shell exited",
             theme::muted(),

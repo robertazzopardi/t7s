@@ -569,7 +569,6 @@ impl App {
         }) {
             Ok(pty) => {
                 self.state = AppState::Exec {
-                    id: id.to_string(),
                     name: name.to_string(),
                     pty,
                 };
@@ -578,8 +577,7 @@ impl App {
         }
     }
 
-    /// Leave Exec when the child has exited this poll; already-exited stays
-    /// unreachable because we drop the state on leave.
+    /// Leave Exec when the child has exited this poll.
     pub(crate) fn leave_exec_if_exited(&mut self) {
         let AppState::Exec { name, pty, .. } = &mut self.state else {
             return;
@@ -1072,7 +1070,6 @@ mod tests {
         fn leave_exec_when_pty_exits() {
             let mut app = App::new();
             app.state = AppState::Exec {
-                id: "c1".into(),
                 name: "web".into(),
                 pty: exit_pty(7),
             };
@@ -1095,7 +1092,6 @@ mod tests {
         fn esc_leaves_exec_without_waiting_for_exit() {
             let mut app = App::new();
             app.state = AppState::Exec {
-                id: "c1".into(),
                 name: "web".into(),
                 pty: sleep_pty(),
             };
@@ -1109,7 +1105,6 @@ mod tests {
         fn close_exec_helper_returns_to_list() {
             let mut app = App::new();
             app.state = AppState::Exec {
-                id: "c1".into(),
                 name: "web".into(),
                 pty: sleep_pty(),
             };

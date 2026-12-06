@@ -69,7 +69,6 @@ impl App {
             }
             _ => {}
         }
-        // Esc/back leave; never forward Esc to the shell.
         if plain(key) == KeyCode::Esc {
             self.close_exec();
             return;

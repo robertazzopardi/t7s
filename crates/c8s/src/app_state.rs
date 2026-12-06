@@ -24,7 +24,7 @@ pub enum AppState {
     /// Full-screen `docker inspect`-style details for one container.
     Describe { name: String, text: String },
     /// In-app `docker exec` shell in the main content panel.
-    Exec { id: String, name: String, pty: Pty },
+    Exec { name: String, pty: Pty },
 }
 
 impl Debug for AppState {
@@ -51,9 +51,8 @@ impl Debug for AppState {
                 .field("name", name)
                 .field("text", text)
                 .finish(),
-            Self::Exec { id, name, .. } => f
+            Self::Exec { name, .. } => f
                 .debug_struct("Exec")
-                .field("id", id)
                 .field("name", name)
                 .field("pty", &"<pty>")
                 .finish(),
@@ -87,19 +86,10 @@ impl PartialEq for AppState {
                     id: b_id,
                     name: b_name,
                 },
-            )
-            | (
-                Self::Exec {
-                    id: a_id,
-                    name: a_name,
-                    ..
-                },
-                Self::Exec {
-                    id: b_id,
-                    name: b_name,
-                    ..
-                },
             ) => a_id == b_id && a_name == b_name,
+            (Self::Exec { name: a, .. }, Self::Exec { name: b, .. }) => {
+                a == b
+            },
             (Self::Info(a), Self::Info(b)) => a == b,
             (
                 Self::Describe {
