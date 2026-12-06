@@ -1,5 +1,6 @@
 use crossterm::event::KeyCode;
 use k9tui::{
+    pty::render_terminal,
     theme,
     widgets::{
         hotkey::Hotkey,
@@ -13,23 +14,11 @@ use ratatui::{
     prelude::*,
     widgets::{Block, Borders, Paragraph},
 };
-use tui_term::widget::{Cursor, PseudoTerminal};
 
 use crate::{
     app::{APP_NAME, App, View},
-    pty::Pty,
     session::glyph,
 };
-
-/// Resize the PTY and parser to `inner` when it differs. Zero rows or
-/// columns never reach `resize`. Returns whether a resize happened.
-pub(crate) fn fit_pty(pty: &mut Pty, inner: Rect) -> bool {
-    let (rows, cols) = (inner.height, inner.width);
-    if rows < 1 || cols < 1 || pty.screen().screen().size() == (rows, cols) {
-        return false;
-    }
-    pty.resize(rows, cols).is_ok()
-}
 
 impl App {
     /// Top bar entries for the most recently focused sessions.
@@ -105,25 +94,16 @@ impl App {
                 .border_style(theme::border())
                 .title(format!(" {} · {} ", s.name, s.agent.name))
                 .title_alignment(Alignment::Center);
-            let inner = block.inner(content_area);
-            if let Some(pty) = s.pty.as_mut() {
-                fit_pty(pty, inner);
-                let parser = pty.screen();
-                // The focused session is the only one on screen.
-                let cursor = Cursor::default().visibility(true);
-                frame.render_widget(
-                    PseudoTerminal::new(parser.screen())
-                        .block(block)
-                        .cursor(cursor),
-                    content_area,
-                );
-            } else {
-                frame.render_widget(block, content_area);
-                Paragraph::new("session exited")
-                    .style(theme::muted())
-                    .alignment(Alignment::Center)
-                    .render(inner, frame.buffer_mut());
-            }
+            // The focused session is the only one on screen.
+            render_terminal(
+                frame,
+                content_area,
+                block,
+                s.pty.as_mut(),
+                true,
+                "session exited",
+                theme::muted(),
+            );
         } else {
             let block = Block::new()
                 .borders(Borders::ALL)
@@ -166,6 +146,8 @@ mod tests {
     use std::env::temp_dir;
     use std::time::{Instant, SystemTime};
 
+    #[cfg(unix)]
+    use k9tui::pty::fit_pty;
     use ratatui::{Terminal, backend::TestBackend, buffer::Cell};
 
     use super::*;

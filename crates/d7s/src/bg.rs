@@ -152,6 +152,8 @@ pub enum BgEvent {
         success: bool,
         message: String,
     },
+    /// In-app SQL editor PTY produced output (wake the UI to redraw).
+    EditorOutput,
 }
 
 /// What the user had selected when describe was requested (stale guard).

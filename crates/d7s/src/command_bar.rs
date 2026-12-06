@@ -1,13 +1,19 @@
 //! `:` command bar. Reuses the `/` search bar slot (`search_filter`), with
 //! `command_mode` switching its meaning from row filter to command line.
 
+use std::{
+    env::{temp_dir, var},
+    fs::{read_to_string, write},
+    process::id,
+};
+
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use k9tui::{theme, widgets::table::TableDataState};
 use ratatui::style::Style;
 use ratatui_textarea::TextArea;
 
 use crate::{
-    app::App,
+    app::{App, SqlEditor},
     app_state::{AppState, DatabaseExplorerState},
     command::{
         Command, Scope, TablePath, Verb, match_name_candidates, resolve,
@@ -170,13 +176,30 @@ impl App<'_> {
     }
 
     pub(crate) fn request_editor(&mut self) {
+        if self.editor.is_some() {
+            return;
+        }
         let sql = &mut self.database_explorer.sql_executor;
         if sql.sql_input().trim().is_empty()
             && let Some(last) = PreferencesService::last_sql()
         {
             sql.set_sql(&last);
         }
-        self.open_editor_requested = true;
+        if var("D7S_DEMO").is_ok() {
+            let new_sql = var("D7S_DEMO_SQL")
+                .ok()
+                .and_then(|path| read_to_string(path).ok())
+                .unwrap_or_default();
+            self.apply_editor_sql(&new_sql);
+            return;
+        }
+        let temp_path = temp_dir().join(format!("d7s_sql_{}.sql", id()));
+        let current_sql = self.database_explorer.sql_executor.sql_input();
+        if let Err(e) = write(&temp_path, &current_sql) {
+            self.set_status(format!("Failed to stage SQL for editor: {e}"));
+            return;
+        }
+        self.editor = Some(SqlEditor::Opening { path: temp_path });
     }
 
     /// Resolve and run a command line.

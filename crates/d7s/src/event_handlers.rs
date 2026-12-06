@@ -8,12 +8,13 @@ use k9tui::{
     error::Result,
     event::{is_ctrl_c, poll_input},
     keymap::{Keymap, Nav, plain},
+    pty::keys::{encode, encode_paste},
     widgets::navigation::TableNavigationHandler,
 };
 use ratatui::widgets::TableState;
 
 use crate::{
-    app::App,
+    app::{App, SqlEditor},
     app_state::{AppState, DatabaseExplorerState},
     bg::BgEvent,
     database_explorer_state::RECENT_ACTIONS,
@@ -82,6 +83,11 @@ impl App<'_> {
 
     pub(crate) fn handle_paste_text(&mut self, text: &str) {
         self.clear_status();
+        if let Some(SqlEditor::Running { pty, .. }) = self.editor.as_mut() {
+            let bracketed = pty.screen().screen().bracketed_paste();
+            let _ = pty.write(&encode_paste(text, bracketed));
+            return;
+        }
         // Modal owns paste while open (Ctrl+e leaves cell_edit set).
         if self.modal_manager.is_any_modal_open() {
             let _ = self.modal_manager.handle_paste(text);
@@ -99,9 +105,27 @@ impl App<'_> {
         }
     }
 
+    fn send_editor_key(&mut self, key: KeyEvent) {
+        let Some(SqlEditor::Running { pty, .. }) = self.editor.as_mut() else {
+            return;
+        };
+        let bytes = encode(
+            key,
+            pty.kitty_keys(),
+            pty.screen().screen().application_cursor(),
+        );
+        let _ = pty.write(&bytes);
+    }
+
     /// Handles the key events and updates the state of [`App`].
     #[allow(clippy::too_many_lines)]
     pub fn on_key_event(&mut self, key: KeyEvent) -> Result<()> {
+        if self.editor.is_some() {
+            // Esc and every other key go to the editor; it closes on process exit.
+            self.send_editor_key(key);
+            return Ok(());
+        }
+
         let viewing = self.show_help
             || self.show_query_log
             || (self.show_describe && self.search_filter.is_none());
@@ -821,7 +845,7 @@ mod tests {
         let mut app = connected_app();
         assert!(app.config.keymap.set("edit-connection", KeyCode::Char('z')));
         assert!(app.handle_hotkeys(key('e')));
-        assert!(app.open_editor_requested, "e still opens the editor");
+        assert!(app.editor.is_some(), "e still opens the editor");
 
         let mut list = App::default();
         assert!(
@@ -830,7 +854,7 @@ mod tests {
                 .set("edit-connection", KeyCode::Char('z'))
         );
         assert!(!list.handle_hotkeys(key('e')), "e is free on the list");
-        assert!(!list.open_editor_requested);
+        assert!(list.editor.is_none());
         assert!(list.handle_hotkeys(key('z')), "z edits on the list");
     }
 
@@ -839,9 +863,9 @@ mod tests {
         let mut app = connected_app();
         assert!(app.config.keymap.set("sql-editor", KeyCode::Char('z')));
         assert!(!app.handle_hotkeys(key('e')), "e is free when connected");
-        assert!(!app.open_editor_requested);
+        assert!(app.editor.is_none());
         assert!(app.handle_hotkeys(key('z')));
-        assert!(app.open_editor_requested);
+        assert!(app.editor.is_some());
     }
 
     #[tokio::test]

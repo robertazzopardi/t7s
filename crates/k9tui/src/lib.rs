@@ -9,6 +9,8 @@ pub mod error;
 pub mod event;
 pub mod in_flight;
 pub mod keymap;
+#[cfg(feature = "pty")]
+pub mod pty;
 pub mod terminal;
 pub mod theme;
 pub mod theme_source;

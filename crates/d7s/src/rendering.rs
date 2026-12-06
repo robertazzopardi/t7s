@@ -2,6 +2,7 @@ use core::fmt;
 
 use k9tui::{
     config::Config,
+    pty::render_terminal,
     theme,
     widgets::{
         help_view::HelpRow,
@@ -20,7 +21,7 @@ use ratatui::{
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
-    app::{APP_NAME, App},
+    app::{APP_NAME, App, SqlEditor},
     app_state::{AppState, DatabaseExplorerState},
     db::{
         connection::{Connection, ConnectionType},
@@ -136,6 +137,28 @@ impl App<'_> {
             },
             top_area,
         );
+
+        if self.editor.is_some() {
+            let block = Block::bordered()
+                .border_style(theme::border())
+                .title(" SQL editor ")
+                .title_alignment(Alignment::Center);
+            let pty = match self.editor.as_mut() {
+                Some(SqlEditor::Running { pty, .. }) => Some(pty),
+                _ => None,
+            };
+            render_terminal(
+                frame,
+                content_area,
+                block,
+                pty,
+                true,
+                "starting editor…",
+                theme::muted(),
+            );
+            frame.render_widget(self.status_line.clone(), footer_area);
+            return;
+        }
 
         let main_area = if self.search_filter.is_some() {
             let search_layout = Layout::default()

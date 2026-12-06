@@ -1,5 +1,5 @@
 //! PTY integration tests need a POSIX `sh`; Windows smoke has none.
-#![cfg(unix)]
+#![cfg(all(unix, feature = "pty"))]
 
 use std::{
     io::ErrorKind,
@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use a4s::pty::Pty;
+use k9tui::pty::Pty;
 
 fn spawn(cmd: &[&str]) -> Pty {
     let cmd: Vec<String> = cmd.iter().map(|s| (*s).to_owned()).collect();
@@ -101,7 +101,7 @@ fn cursor_position_query_is_answered() {
 
 #[test]
 fn missing_binary_is_not_found() {
-    let cmd = vec!["a4s-no-such-cmd".to_owned()];
+    let cmd = vec!["k9tui-no-such-cmd".to_owned()];
     let Err(e) = Pty::spawn(&cmd, Path::new("."), &[], 24, 80, || {}) else {
         panic!("expected error");
     };
