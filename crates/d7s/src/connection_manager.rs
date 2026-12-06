@@ -44,6 +44,14 @@ impl App<'_> {
 
     /// Connect, prompting for the password first when it isn't saved.
     fn connect_to(&mut self, connection: Connection) {
+        // A connect to a different name abandons a pending startup restore.
+        if self
+            .pending_restore_table
+            .as_ref()
+            .is_some_and(|(c, ..)| c != &connection.name)
+        {
+            self.pending_restore_table = None;
+        }
         if connection.r#type == ConnectionType::Sqlite {
             self.spawn_connect(connection, None);
             return;
@@ -150,9 +158,11 @@ impl App<'_> {
         let conn_type = connection.r#type;
         // Keep the saved list: `:table conn.db.schema.table` resolves against it.
         let connections = take(&mut self.database_explorer.connections);
+        let recent_tables = take(&mut self.database_explorer.recent_tables);
         self.database_explorer =
             DatabaseExplorer::new(connection, Some(database));
         self.database_explorer.connections = connections;
+        self.database_explorer.recent_tables = recent_tables;
         self.state = AppState::DatabaseConnected;
         let _ = PreferencesService::set_last_connection(&connection_name);
         let msg = self.connect_status_message(&connection_name, connection_env);
@@ -196,6 +206,7 @@ impl App<'_> {
             .find(|c| c.name == name)
             .cloned()
         else {
+            self.pending_restore_table = None;
             self.set_status(format!("Connection not found: {name}"));
             return;
         };

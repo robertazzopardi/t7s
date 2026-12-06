@@ -128,6 +128,8 @@ pub struct Config {
     /// How an app shows process/command text: `"name"` or `"cmdline"`.
     /// Interpreted by the app (p7s); other apps ignore it.
     pub command_display: Option<String>,
+    /// Reconnect last connection (and open its most recent table) on startup.
+    pub restore_session: bool,
     pub keymap: Keymap,
     pub screens: BTreeMap<String, Screen>,
     /// Help sections, by name.
@@ -241,6 +243,8 @@ struct Layer {
     relative_row_numbers: Option<bool>,
     #[serde(rename = "command-display")]
     command_display: Option<String>,
+    #[serde(rename = "restore-session")]
+    restore_session: Option<bool>,
     colours: BTreeMap<String, Colour>,
     keys: BTreeMap<String, Keys>,
     screens: BTreeMap<String, ScreenLayer>,
@@ -323,6 +327,9 @@ impl Merge<'_> {
                     "[{name}] command-display must be 'name' or 'cmdline', got '{other}'"
                 )),
             }
+        }
+        if let Some(restore) = layer.restore_session {
+            self.config.restore_session = restore;
         }
         for (key, Colour(colour)) in layer.colours {
             if self.colour_names.contains(&key) {
@@ -465,6 +472,7 @@ pub fn resolve(
             user_text: false,
             relative_row_numbers: false,
             command_display: None,
+            restore_session: true,
             keymap,
             screens: BTreeMap::new(),
             help: BTreeMap::new(),
@@ -843,6 +851,16 @@ hotkeys = [
         let config = ok("[t7s]\nrelative-row-numbers = true\n\
                          [app]\nrelative-row-numbers = false\n");
         assert!(!config.relative_row_numbers);
+    }
+
+    #[test]
+    fn restore_session_default_on_and_most_specific_wins() {
+        assert!(ok("").restore_session);
+        assert!(!ok("[t7s]\nrestore-session = false\n").restore_session);
+        let config = ok(
+            "[t7s]\nrestore-session = false\n[app]\nrestore-session = true\n",
+        );
+        assert!(config.restore_session);
     }
 
     #[test]

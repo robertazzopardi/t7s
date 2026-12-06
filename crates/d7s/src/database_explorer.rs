@@ -1180,6 +1180,14 @@ impl App<'_> {
                 s == schema && t == table
             }
             DatabaseExplorerState::Tables(s) if record_recent => s == schema,
+            // Startup restore / recent hotkeys may open a table before the
+            // explorer has drilled into that schema.
+            DatabaseExplorerState::Databases
+            | DatabaseExplorerState::Schemas
+                if record_recent =>
+            {
+                true
+            }
             DatabaseExplorerState::Tables(_)
             | DatabaseExplorerState::Columns(_, _)
             | DatabaseExplorerState::Connections
@@ -1231,9 +1239,19 @@ impl App<'_> {
         if !ok {
             return;
         }
+        // First tables load after connect: keep a restore/recent open that
+        // finished first. Later `:tables` / refreshes still switch the view.
+        let keep_view = self.database_explorer.tables.is_none()
+            && matches!(
+                &self.database_explorer.state,
+                DatabaseExplorerState::TableData(_, _)
+                    | DatabaseExplorerState::Columns(_, _)
+            );
         self.database_explorer.tables = Some(FilteredData::new(tables));
-        self.database_explorer.state =
-            DatabaseExplorerState::Tables(schema.to_string());
+        if !keep_view {
+            self.database_explorer.state =
+                DatabaseExplorerState::Tables(schema.to_string());
+        }
     }
 
     pub(crate) fn apply_columns_loaded(
@@ -1403,10 +1421,19 @@ impl App<'_> {
             }
             DatabaseExplorerState::TableData(schema_name, _)
             | DatabaseExplorerState::Columns(schema_name, _) => {
-                // Go back to tables in the same schema
+                // Restore / recent hotkeys may open a table before tables load.
+                explorer.connection.table = None;
                 if explorer.tables.is_some() {
                     explorer.state = DatabaseExplorerState::Tables(schema_name);
-                    explorer.connection.table = None;
+                } else if explorer.schemas.is_some() {
+                    explorer.connection.schema = None;
+                    explorer.state = DatabaseExplorerState::Schemas;
+                } else if is_sqlite {
+                    self.disconnect_from_database();
+                    self.refresh_connections();
+                } else {
+                    explorer.connection.schema = None;
+                    explorer.state = DatabaseExplorerState::Databases;
                 }
             }
             DatabaseExplorerState::Tables(_) => {
