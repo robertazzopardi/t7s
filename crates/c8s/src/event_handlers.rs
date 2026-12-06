@@ -438,7 +438,7 @@ impl App {
         self.view = kind;
     }
 
-    fn clear_list_column_selection(&mut self) -> bool {
+    const fn clear_list_column_selection(&mut self) -> bool {
         let view = match self.view {
             ResourceKind::Containers => &mut self.containers.view,
             ResourceKind::Images => &mut self.images.view,
