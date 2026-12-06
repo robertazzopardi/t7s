@@ -44,8 +44,9 @@ impl App {
 
     #[allow(clippy::too_many_lines)] // flat list-view render
     fn render_list(&mut self, frame: &mut Frame) {
+        let top_h = if self.fullscreen { 0 } else { TOPBAR_HEIGHT };
         let layout = Layout::vertical([
-            Constraint::Length(TOPBAR_HEIGHT),
+            Constraint::Length(top_h),
             Constraint::Min(0),
             Constraint::Length(FOOTER_HEIGHT),
         ])
@@ -55,22 +56,24 @@ impl App {
         let content_area = layout.get(1).copied().unwrap_or_default();
         let footer_area = layout.get(2).copied().unwrap_or_default();
 
-        let (hotkeys, global) = self.bar_hotkeys();
+        if !self.fullscreen {
+            let (hotkeys, global) = self.bar_hotkeys();
+            frame.render_widget(
+                TopBarView {
+                    summary: &format!(
+                        "Name: {PKG_NAME}\nVersion: {PKG_VERSION}\n{}",
+                        self.info.stats(&self.all, self.absolute_stats)
+                    ),
+                    recent_hotkeys: &[],
+                    hotkeys: &hotkeys,
+                    global_hotkeys: &global,
+                    app_name: APP_NAME,
+                    build_info: None,
+                },
+                top_area,
+            );
+        }
         let n = self.processes.model.items.len();
-        frame.render_widget(
-            TopBarView {
-                summary: &format!(
-                    "Name: {PKG_NAME}\nVersion: {PKG_VERSION}\n{}",
-                    self.info.stats(&self.all, self.absolute_stats)
-                ),
-                recent_hotkeys: &[],
-                hotkeys: &hotkeys,
-                global_hotkeys: &global,
-                app_name: APP_NAME,
-                build_info: None,
-            },
-            top_area,
-        );
 
         let content_area = if self.search_open || !self.filter.is_empty() {
             let search_layout = Layout::vertical([
@@ -199,8 +202,9 @@ impl App {
     }
 
     fn render_describe(&mut self, frame: &mut Frame, name: &str, text: &str) {
+        let top_h = if self.fullscreen { 0 } else { TOPBAR_HEIGHT };
         let layout = Layout::vertical([
-            Constraint::Length(TOPBAR_HEIGHT),
+            Constraint::Length(top_h),
             Constraint::Min(0),
             Constraint::Length(FOOTER_HEIGHT),
         ])
@@ -210,18 +214,20 @@ impl App {
         let content_area = layout.get(1).copied().unwrap_or_default();
         let footer_area = layout.get(2).copied().unwrap_or_default();
 
-        let hotkeys = describe_hotkeys();
-        frame.render_widget(
-            TopBarView {
-                summary: &format!("Describe: {name}"),
-                recent_hotkeys: &[],
-                hotkeys: &hotkeys,
-                global_hotkeys: &[],
-                app_name: APP_NAME,
-                build_info: None,
-            },
-            top_area,
-        );
+        if !self.fullscreen {
+            let hotkeys = describe_hotkeys();
+            frame.render_widget(
+                TopBarView {
+                    summary: &format!("Describe: {name}"),
+                    recent_hotkeys: &[],
+                    hotkeys: &hotkeys,
+                    global_hotkeys: &[],
+                    app_name: APP_NAME,
+                    build_info: None,
+                },
+                top_area,
+            );
+        }
 
         let block = Block::new()
             .borders(Borders::ALL)

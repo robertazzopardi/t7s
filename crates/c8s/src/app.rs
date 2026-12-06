@@ -201,6 +201,8 @@ pub struct App {
     /// Aborts the running log-tail task, if any, when leaving the log view.
     pub(crate) log_task: Option<JoinHandle<()>>,
     poll_task: Option<JoinHandle<()>>,
+    /// Hide the top bar so main content uses the full height.
+    pub(crate) fullscreen: bool,
 }
 
 impl App {
@@ -257,6 +259,7 @@ impl App {
             bg_rx,
             log_task: None,
             poll_task: None,
+            fullscreen: false,
         }
     }
 

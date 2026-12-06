@@ -2,11 +2,11 @@
 source: crates/a4s/src/event_handlers.rs
 expression: text
 ---
-                     <Enter> open                                <q> quit            _____
-                     <c> new                                              _____     /  |  |  ______
-                     <K> kill                                             \__  \   /   |  |_/  ___/
-                     <F> forget                                            / __ \_/    ^   /\___ \
-                     <r> restart                                          (____  /\____   |/____  >
+                   <Enter> open                            <q> quit                  _____
+                   <c> new                                 <f> fullscreen _____     /  |  |  ______
+                   <K> kill                                               \__  \   /   |  |_/  ___/
+                   <F> forget                                              / __ \_/    ^   /\___ \
+                   <r> restart                                            (____  /\____   |/____  >
                                                                                \/      |__|     \/
 
 ┌────────────────────────────────────────── Sessions [2] ──────────────────────────────────────────┐

@@ -69,6 +69,7 @@ impl App {
     fn on_key_processes(&mut self, key: KeyEvent) {
         match self.config.keymap.action("processes", plain(key)) {
             "quit" | "back" => self.close_processes(),
+            "fullscreen" => self.fullscreen = !self.fullscreen,
             "output" => self.open_process_output(),
             "width" => self.toggle_column_width_mode(),
             _ => {
@@ -122,6 +123,7 @@ impl App {
                 self.describe_scroll = 0;
             }
             "quit" | "back" => self.close_describe(),
+            "fullscreen" => self.fullscreen = !self.fullscreen,
             "search" => self.describe_search_open = true,
             _ => match self.config.keymap.nav("describe", plain(key)) {
                 Some(Nav::Up) => {
@@ -200,6 +202,9 @@ impl App {
                 } else {
                     self.log_filter.clear();
                 }
+            }
+            _ if action == "fullscreen" => {
+                self.fullscreen = !self.fullscreen;
             }
             _ if action == "search" => self.log_search_open = true,
             (KeyModifiers::CONTROL, KeyCode::Char('z'), _) => {
@@ -360,6 +365,7 @@ impl App {
         let on_containers = self.view == ResourceKind::Containers;
         match self.config.keymap.action(screen, plain(key)) {
             "width" => self.toggle_column_width_mode(),
+            "fullscreen" => self.fullscreen = !self.fullscreen,
             "containers" => self.switch_view(ResourceKind::Containers),
             "images" => self.switch_view(ResourceKind::Images),
             "volumes" => self.switch_view(ResourceKind::Volumes),

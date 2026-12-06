@@ -56,8 +56,9 @@ impl App {
     }
 
     fn render_processes(&mut self, frame: &mut Frame, name: &str) {
+        let top_h = if self.fullscreen { 0 } else { TOPBAR_HEIGHT };
         let layout = Layout::vertical([
-            Constraint::Length(TOPBAR_HEIGHT),
+            Constraint::Length(top_h),
             Constraint::Min(0),
             Constraint::Length(FOOTER_HEIGHT),
         ])
@@ -67,18 +68,20 @@ impl App {
         let content_area = layout.get(1).copied().unwrap_or_default();
         let footer_area = layout.get(2).copied().unwrap_or_default();
 
-        let hotkeys = self.config.bar("processes");
-        frame.render_widget(
-            TopBarView {
-                summary: &self.container_summary("Processes", name),
-                recent_hotkeys: &[],
-                hotkeys: &hotkeys,
-                global_hotkeys: &[],
-                app_name: APP_NAME,
-                build_info: None,
-            },
-            top_area,
-        );
+        if !self.fullscreen {
+            let hotkeys = self.config.bar("processes");
+            frame.render_widget(
+                TopBarView {
+                    summary: &self.container_summary("Processes", name),
+                    recent_hotkeys: &[],
+                    hotkeys: &hotkeys,
+                    global_hotkeys: &[],
+                    app_name: APP_NAME,
+                    build_info: None,
+                },
+                top_area,
+            );
+        }
 
         let n = self.processes.model.items.len();
         let block = Block::new()
@@ -176,8 +179,9 @@ impl App {
 
     #[allow(clippy::too_many_lines)]
     fn render_list(&mut self, frame: &mut Frame) {
+        let top_h = if self.fullscreen { 0 } else { TOPBAR_HEIGHT };
         let layout = Layout::vertical([
-            Constraint::Length(TOPBAR_HEIGHT),
+            Constraint::Length(top_h),
             Constraint::Min(0),
             Constraint::Length(FOOTER_HEIGHT),
         ])
@@ -215,17 +219,19 @@ impl App {
             | ResourceKind::Networks => "resources",
         });
 
-        frame.render_widget(
-            TopBarView {
-                summary: &summary,
-                recent_hotkeys: &[],
-                hotkeys: &hotkeys,
-                global_hotkeys: &global,
-                app_name: APP_NAME,
-                build_info: Some(self.build_info.clone()),
-            },
-            top_area,
-        );
+        if !self.fullscreen {
+            frame.render_widget(
+                TopBarView {
+                    summary: &summary,
+                    recent_hotkeys: &[],
+                    hotkeys: &hotkeys,
+                    global_hotkeys: &global,
+                    app_name: APP_NAME,
+                    build_info: Some(self.build_info.clone()),
+                },
+                top_area,
+            );
+        }
 
         let content_area =
             if self.list_search_open || !self.list_filter.is_empty() {
@@ -327,8 +333,9 @@ impl App {
     }
 
     fn render_logs(&mut self, frame: &mut Frame, name: &str) {
+        let top_h = if self.fullscreen { 0 } else { TOPBAR_HEIGHT };
         let layout = Layout::vertical([
-            Constraint::Length(TOPBAR_HEIGHT),
+            Constraint::Length(top_h),
             Constraint::Min(0),
             Constraint::Length(FOOTER_HEIGHT),
         ])
@@ -338,18 +345,20 @@ impl App {
         let content_area = layout.get(1).copied().unwrap_or_default();
         let footer_area = layout.get(2).copied().unwrap_or_default();
 
-        let hotkeys = self.config.bar("logs");
-        frame.render_widget(
-            TopBarView {
-                summary: &self.container_summary("Logs", name),
-                recent_hotkeys: &[],
-                hotkeys: &hotkeys,
-                global_hotkeys: &[],
-                app_name: APP_NAME,
-                build_info: None,
-            },
-            top_area,
-        );
+        if !self.fullscreen {
+            let hotkeys = self.config.bar("logs");
+            frame.render_widget(
+                TopBarView {
+                    summary: &self.container_summary("Logs", name),
+                    recent_hotkeys: &[],
+                    hotkeys: &hotkeys,
+                    global_hotkeys: &[],
+                    app_name: APP_NAME,
+                    build_info: None,
+                },
+                top_area,
+            );
+        }
 
         let content_area = render_search_bar(
             frame,
@@ -423,8 +432,9 @@ impl App {
     }
 
     fn render_describe(&mut self, frame: &mut Frame, name: &str, text: &str) {
+        let top_h = if self.fullscreen { 0 } else { TOPBAR_HEIGHT };
         let layout = Layout::vertical([
-            Constraint::Length(TOPBAR_HEIGHT),
+            Constraint::Length(top_h),
             Constraint::Min(0),
             Constraint::Length(FOOTER_HEIGHT),
         ])
@@ -434,18 +444,20 @@ impl App {
         let content_area = layout.get(1).copied().unwrap_or_default();
         let footer_area = layout.get(2).copied().unwrap_or_default();
 
-        let hotkeys = self.config.bar("describe");
-        frame.render_widget(
-            TopBarView {
-                summary: &self.container_summary("Describe", name),
-                recent_hotkeys: &[],
-                hotkeys: &hotkeys,
-                global_hotkeys: &[],
-                app_name: APP_NAME,
-                build_info: None,
-            },
-            top_area,
-        );
+        if !self.fullscreen {
+            let hotkeys = self.config.bar("describe");
+            frame.render_widget(
+                TopBarView {
+                    summary: &self.container_summary("Describe", name),
+                    recent_hotkeys: &[],
+                    hotkeys: &hotkeys,
+                    global_hotkeys: &[],
+                    app_name: APP_NAME,
+                    build_info: None,
+                },
+                top_area,
+            );
+        }
 
         let content_area = render_search_bar(
             frame,

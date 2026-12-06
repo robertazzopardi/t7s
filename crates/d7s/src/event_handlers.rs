@@ -139,6 +139,7 @@ impl App<'_> {
             match self.config.keymap.action("help", plain(key)) {
                 "back" | "help" => self.show_help = false,
                 "quit" => self.quit(),
+                "fullscreen" => self.fullscreen = !self.fullscreen,
                 _ => {
                     if let Some(nav) =
                         self.config.keymap.nav("help", plain(key))
@@ -164,6 +165,7 @@ impl App<'_> {
                 "describe" | "back" => self.show_describe = false,
                 "search" => self.open_filter_bar(),
                 "quit" => self.quit(),
+                "fullscreen" => self.fullscreen = !self.fullscreen,
                 _ => {
                     if let Some(nav) =
                         self.config.keymap.nav("describe", plain(key))
@@ -179,6 +181,7 @@ impl App<'_> {
         if self.show_query_log {
             match self.config.keymap.action("query-log", plain(key)) {
                 "back" | "quit" | "query-log" => self.show_query_log = false,
+                "fullscreen" => self.fullscreen = !self.fullscreen,
                 _ => {
                     if let Some(nav) =
                         self.config.keymap.nav("query-log", plain(key))
@@ -315,6 +318,10 @@ impl App<'_> {
         match action {
             "quit" => {
                 self.quit();
+                true
+            }
+            "fullscreen" => {
+                self.fullscreen = !self.fullscreen;
                 true
             }
             "copy" => {

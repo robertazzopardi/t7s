@@ -85,6 +85,8 @@ pub struct App {
     pub(crate) bg_tx: UnboundedSender<BackgroundEvent>,
     pub(crate) bg_rx: UnboundedReceiver<BackgroundEvent>,
     poll_task: Option<JoinHandle<()>>,
+    /// Hide the top bar so main content uses the full height.
+    pub(crate) fullscreen: bool,
 }
 
 impl App {
@@ -116,6 +118,7 @@ impl App {
             bg_tx,
             bg_rx,
             poll_task: None,
+            fullscreen: false,
         }
     }
 
@@ -236,7 +239,7 @@ impl App {
             .position(|r| r.pid == pid && r.start_time == start_time)
     }
 
-    /// `f`: pin the highlight to the selected process, or release it.
+    /// `F`: pin the highlight to the selected process, or release it.
     pub(crate) fn toggle_follow(&mut self) {
         self.following = match self.following {
             Some(_) => None,

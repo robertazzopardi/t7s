@@ -28,6 +28,7 @@ W column width
 [global]
 / search
 q quit
+f fullscreen
 [logs]
 j down
 k up
