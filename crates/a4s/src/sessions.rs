@@ -148,40 +148,39 @@ impl App {
         }
     }
 
-    /// Idle detection and exit polling. An exited child keeps its `Pty` for
-    /// restart/inspect from Sessions; Agent view leaves immediately.
+    /// Idle detection and exit polling. Leaves Agent when the focused child
+    /// exits this tick; already-exited sessions stay inspectable.
     pub(crate) fn on_tick(&mut self) {
+        let leave_if_exits = matches!(
+            (self.view, self.mux.focused),
+            (View::Agent, Some(id))
+                if self.mux.session(id).is_some_and(|s| !s.is_exited())
+        );
         let visible = (self.view == View::Agent)
             .then_some(())
             .and(self.mux.focused);
         if self.mux.on_tick(visible) {
             self.ring_bell();
         }
-        self.leave_agent_if_exited();
+        if leave_if_exits {
+            self.leave_agent_if_exited();
+        }
     }
 
-    /// If Agent view is focused on an exited session, return to Sessions.
     fn leave_agent_if_exited(&mut self) {
-        if self.view != View::Agent {
-            return;
-        }
         let Some(id) = self.mux.focused else {
             return;
         };
         let Some(s) = self.mux.session(id) else {
             return;
         };
-        if !s.is_exited() {
+        let Status::Exited { code, .. } = s.status.status() else {
             return;
-        }
-        let name = s.name.clone();
-        let code = s.status.exit_code();
+        };
+        let msg = format!("{} exited ({code})", s.name);
         self.view = View::Sessions;
         self.refresh_table();
-        self.status_line.set_message(code.map_or_else(
-            || format!("{name} exited"),
-            |c| format!("{name} exited ({c})"),
-        ));
+        self.status_line.set_message(msg);
     }
 
     fn ring_bell(&mut self) {

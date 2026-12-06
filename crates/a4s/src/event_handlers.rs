@@ -596,11 +596,19 @@ mod tests {
                 "row stays restartable"
             );
             assert!(app.mux.sessions_by_id[0].is_exited());
-            assert!(
-                app.status_line.message().contains("gone exited"),
-                "{}",
-                app.status_line.message()
-            );
+            assert_eq!(app.status_line.message(), "gone exited (3)");
+        }
+
+        #[test]
+        fn reopening_exited_session_stays_in_agent() {
+            let mut app = App::new();
+            assert!(app.create_session("gone", &EXIT3, &tmp()));
+            let id = app.mux.sessions_by_id[0].id;
+            wait_exited(&mut app, id);
+            app.focus_session(id);
+            assert_eq!(app.view, View::Agent);
+            app.on_tick();
+            assert_eq!(app.view, View::Agent, "already-exited stays inspectable");
         }
 
         #[test]
