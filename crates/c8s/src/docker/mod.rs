@@ -519,11 +519,23 @@ impl TableData for ImageRow {
 }
 
 /// One row in the volume list table.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VolumeRow {
     pub name: String,
     pub driver: String,
+    pub size: String,
     pub mountpoint: String,
+}
+
+impl Default for VolumeRow {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            driver: String::new(),
+            size: "-".into(),
+            mountpoint: String::new(),
+        }
+    }
 }
 
 impl VolumeRow {
@@ -532,12 +544,33 @@ impl VolumeRow {
         Self {
             name: volume.name.clone(),
             driver: volume.driver.clone(),
+            size: size_label(volume.usage_data.as_ref().map(|u| u.size)),
             mountpoint: volume.mountpoint.clone(),
         }
     }
 }
 
-const VOLUME_COLUMNS: [&str; 3] = ["NAME", "DRIVER", "MOUNTPOINT"];
+/// Overlay sizes from `docker system df` (keyed by volume name).
+/// Names absent from `sizes_by_name` keep their existing size (usually `-`).
+pub fn merge_volume_sizes(
+    rows: &mut [VolumeRow],
+    sizes_by_name: &HashMap<String, i64>,
+) {
+    for row in rows {
+        if let Some(&bytes) = sizes_by_name.get(&row.name) {
+            row.size = size_label(Some(bytes));
+        }
+    }
+}
+
+fn size_label(bytes: Option<i64>) -> String {
+    match bytes {
+        Some(b) if b >= 0 => format_size(b),
+        _ => "-".into(),
+    }
+}
+
+const VOLUME_COLUMNS: [&str; 4] = ["NAME", "DRIVER", "SIZE", "MOUNTPOINT"];
 
 impl TableData for VolumeRow {
     fn title() -> &'static str {
@@ -548,6 +581,7 @@ impl TableData for VolumeRow {
         vec![
             self.name.clone(),
             self.driver.clone(),
+            self.size.clone(),
             self.mountpoint.clone(),
         ]
     }
@@ -946,6 +980,78 @@ mod describe_tests {
         ] {
             assert!(text.contains(needle), "missing {needle:?} in\n{text}");
         }
+    }
+
+    #[test]
+    fn volume_row_columns_include_size() {
+        assert_eq!(
+            VolumeRow::cols(),
+            vec!["NAME", "DRIVER", "SIZE", "MOUNTPOINT"]
+        );
+        let row = VolumeRow {
+            name: "data".into(),
+            driver: "local".into(),
+            size: "1.5MB".into(),
+            mountpoint: "/var/lib/data".into(),
+        };
+        assert_eq!(
+            row.ref_array(),
+            vec![
+                "data".to_string(),
+                "local".to_string(),
+                "1.5MB".to_string(),
+                "/var/lib/data".to_string(),
+            ]
+        );
+        assert_eq!(row.num_columns(), 4);
+    }
+
+    #[test]
+    fn volume_row_size_missing_is_dash() {
+        let row = VolumeRow::from_volume(&Volume {
+            name: "data".into(),
+            driver: "local".into(),
+            mountpoint: "/var/lib/data".into(),
+            ..Default::default()
+        });
+        assert_eq!(row.size, "-");
+        assert_eq!(VolumeRow::default().size, "-");
+    }
+
+    #[test]
+    fn merge_volume_sizes_by_name() {
+        use bollard::models::VolumeUsageData;
+
+        let mut rows = vec![
+            VolumeRow::from_volume(&Volume {
+                name: "data".into(),
+                driver: "local".into(),
+                mountpoint: "/data".into(),
+                ..Default::default()
+            }),
+            VolumeRow::from_volume(&Volume {
+                name: "cache".into(),
+                driver: "local".into(),
+                mountpoint: "/cache".into(),
+                ..Default::default()
+            }),
+            VolumeRow::from_volume(&Volume {
+                name: "nfs".into(),
+                driver: "local".into(),
+                mountpoint: "/nfs".into(),
+                usage_data: Some(VolumeUsageData {
+                    size: -1,
+                    ref_count: 0,
+                }),
+                ..Default::default()
+            }),
+        ];
+        let sizes =
+            HashMap::from([("data".into(), 1536_i64), ("nfs".into(), -1_i64)]);
+        merge_volume_sizes(&mut rows, &sizes);
+        assert_eq!(rows.first().map(|r| r.size.as_str()), Some("1.5KB"));
+        assert_eq!(rows.get(1).map(|r| r.size.as_str()), Some("-")); // absent from df
+        assert_eq!(rows.get(2).map(|r| r.size.as_str()), Some("-")); // size unavailable
     }
 
     #[test]

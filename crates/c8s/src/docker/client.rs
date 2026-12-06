@@ -1,6 +1,6 @@
 use alloc::collections::BTreeSet;
 use core::time::Duration;
-use std::process::Stdio;
+use std::{collections::HashMap, process::Stdio};
 
 use bollard::{
     Docker,
@@ -9,11 +9,12 @@ use bollard::{
         NetworkInspect, Volume,
     },
     query_parameters::{
-        InspectContainerOptions, InspectNetworkOptions, ListContainersOptions,
-        ListImagesOptions, ListNetworksOptions, ListVolumesOptions,
-        LogsOptions, RemoveContainerOptions, RemoveImageOptions,
-        RemoveVolumeOptions, RestartContainerOptions, StatsOptions,
-        StopContainerOptions, TopOptionsBuilder,
+        DataUsageOptionsBuilder, InspectContainerOptions,
+        InspectNetworkOptions, ListContainersOptions, ListImagesOptions,
+        ListNetworksOptions, ListVolumesOptions, LogsOptions,
+        RemoveContainerOptions, RemoveImageOptions, RemoveVolumeOptions,
+        RestartContainerOptions, StatsOptions, StopContainerOptions,
+        TopOptionsBuilder,
     },
 };
 use futures_util::{StreamExt, future::join_all};
@@ -27,6 +28,7 @@ use tokio::{
 
 use super::{
     ContainerRow, ImageRow, NetworkRow, ProcessRow, SCAN_SCRIPT, VolumeRow,
+    merge_volume_sizes,
 };
 
 /// Snapshot of daemon-level health/info — c8s's single-daemon analog of a
@@ -324,12 +326,36 @@ impl DockerClient {
     pub async fn list_volumes(&self) -> Result<Vec<VolumeRow>> {
         let response =
             self.docker.list_volumes(None::<ListVolumesOptions>).await?;
-        Ok(response
+        let mut rows: Vec<VolumeRow> = response
             .volumes
             .unwrap_or_default()
             .iter()
             .map(VolumeRow::from_volume)
-            .collect())
+            .collect();
+        // Soft-fail: list still works if df is slow/unavailable; sizes stay `-`.
+        if let Ok(sizes) = self.volume_sizes_by_name().await {
+            merge_volume_sizes(&mut rows, &sizes);
+        }
+        Ok(rows)
+    }
+
+    /// Per-volume byte sizes from `GET /system/df?verbose=true` (`VolumeUsage.Items`).
+    async fn volume_sizes_by_name(&self) -> Result<HashMap<String, i64>> {
+        let options = DataUsageOptionsBuilder::new().verbose(true).build();
+        let usage = self.docker.df(Some(options)).await?;
+        let items =
+            usage.volume_usage.and_then(|v| v.items).unwrap_or_default();
+        let mut sizes = HashMap::with_capacity(items.len());
+        for item in items {
+            let Ok(volume) = serde_json::from_value::<Volume>(item) else {
+                continue;
+            };
+            let Some(usage) = volume.usage_data else {
+                continue;
+            };
+            sizes.insert(volume.name, usage.size);
+        }
+        Ok(sizes)
     }
 
     pub async fn remove_volume(&self, name: &str) -> Result<()> {
