@@ -11,7 +11,7 @@ pub fn list_hotkeys() -> Vec<Hotkey> {
         Hotkey::new('d', "describe"),
         Hotkey::new('i', "system info"),
         Hotkey::new('u', "% / values"),
-        Hotkey::new('C', "cmd name/path"),
+        Hotkey::new('C', "name/cmdline"),
         Hotkey::new('F', "follow"),
         Hotkey::new('K', "signal"),
         Hotkey::new(':', "command"),

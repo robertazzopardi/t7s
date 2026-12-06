@@ -203,21 +203,19 @@ impl App {
     /// Replace the master rows and rebuild the visible table.
     pub(crate) fn apply_snapshot(&mut self, snapshot: Snapshot) {
         self.all = snapshot.rows;
-        self.stamp_command_display();
         self.info = snapshot.info;
         self.rebuild_view();
-    }
-
-    fn stamp_command_display(&mut self) {
-        let mode = self.command_display;
-        for row in &mut self.all {
-            row.display = mode;
-        }
     }
 
     /// Re-filter and re-sort. The highlight keeps its row number, moving only
     /// when the list shrinks past it, unless a process is being followed.
     pub(crate) fn rebuild_view(&mut self) {
+        // TableData::ref_array reads ProcessRow.display; stamp before filter so
+        // `/` search matches the COMMAND text the user currently sees.
+        let mode = self.command_display;
+        for row in &mut self.all {
+            row.display = mode;
+        }
         let mut rows = filter_rows(&self.all, &self.filter);
         sort_rows(&mut rows, self.sort_key, self.sort_desc);
         // Widths only grow, so columns do not shift between polls.
@@ -298,7 +296,6 @@ impl App {
     /// `C`: switch the COMMAND column between short name and full cmdline.
     pub(crate) fn toggle_command_display(&mut self) {
         self.command_display = self.command_display.toggle();
-        self.stamp_command_display();
         self.rebuild_view();
         self.set_status(format!("Command: {}", self.command_display.label()));
     }

@@ -55,25 +55,16 @@ pub fn display_command(
     cmdline: &str,
     mode: CommandDisplay,
 ) -> String {
-    let name = name.trim();
-    let cmdline = cmdline.trim();
-    let pick = match mode {
-        CommandDisplay::Name => {
-            if name.is_empty() {
-                cmdline
-            } else {
-                name
-            }
-        }
-        CommandDisplay::Cmdline => {
-            if cmdline.is_empty() {
-                name
-            } else {
-                cmdline
-            }
-        }
+    let (preferred, fallback) = match mode {
+        CommandDisplay::Name => (name.trim(), cmdline.trim()),
+        CommandDisplay::Cmdline => (cmdline.trim(), name.trim()),
     };
-    pick.to_string()
+    if preferred.is_empty() {
+        fallback
+    } else {
+        preferred
+    }
+    .to_string()
 }
 
 /// One row in the process table.
