@@ -458,17 +458,21 @@ mod tests {
 
     #[test]
     fn resolve_dir_expands_tilde_and_relative() {
-        let home = Path::new("/home/me");
-        assert_eq!(resolve_dir(Path::new("~"), Some(home)), home);
+        // Platform-native abs home: Unix `/home/me` becomes `D:\home\me\` via
+        // absolute() on Windows, which breaks equality with the literal path.
+        let home = env::temp_dir().join("a4s-resolve-home");
+        let abs_home = absolute(&home).unwrap_or_else(|_| home.clone());
+        assert_eq!(resolve_dir(Path::new("~"), Some(&home)), abs_home);
         assert_eq!(
-            resolve_dir(Path::new("~/src"), Some(home)),
-            home.join("src")
+            resolve_dir(Path::new("~/src"), Some(&home)),
+            absolute(&home.join("src")).unwrap_or_else(|_| home.join("src"))
         );
-        let rel = resolve_dir(Path::new("src"), Some(home));
+        let rel = resolve_dir(Path::new("src"), Some(&home));
         assert!(rel.is_absolute() && rel.ends_with("src"), "{rel:?}");
+        let abs = env::temp_dir().join("a4s-resolve-abs");
         assert_eq!(
-            resolve_dir(Path::new("/abs"), Some(home)),
-            Path::new("/abs")
+            resolve_dir(&abs, Some(&home)),
+            absolute(&abs).unwrap_or_else(|_| abs.clone())
         );
     }
 }

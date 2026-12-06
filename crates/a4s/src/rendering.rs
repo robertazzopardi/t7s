@@ -162,10 +162,10 @@ mod tests {
     #![allow(clippy::indexing_slicing)]
 
     use core::fmt::Write as _;
-    use std::{
-        env::temp_dir,
-        time::{Instant, SystemTime},
-    };
+    use std::time::{Instant, SystemTime};
+
+    #[cfg(unix)]
+    use std::env::temp_dir;
 
     use ratatui::{Terminal, backend::TestBackend, buffer::Cell};
 
@@ -205,6 +205,8 @@ mod tests {
         text
     }
 
+    // PTY spawn needs `/bin/sh`; Windows smoke has none.
+    #[cfg(unix)]
     #[test]
     fn zero_area_does_not_resize() {
         let mut app = App::new();
@@ -227,6 +229,8 @@ mod tests {
         assert_eq!(pty.screen().screen().size(), (7, 30));
     }
 
+    // PTY spawn needs `/bin/sh`; Windows smoke has none.
+    #[cfg(unix)]
     #[test]
     fn agent_view_renders() {
         let mut app = App::new();
