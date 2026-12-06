@@ -463,7 +463,7 @@ mod tests {
                 "nginx".to_string(),
             ]
         );
-        let mut full = r.clone();
+        let mut full = r;
         full.display = CommandDisplay::Cmdline;
         assert_eq!(
             full.ref_array().last().map(String::as_str),
