@@ -243,6 +243,7 @@ struct Layer {
     relative_row_numbers: Option<bool>,
     #[serde(rename = "command-display")]
     command_display: Option<String>,
+    #[serde(rename = "restore-session")]
     restore_session: Option<bool>,
     colours: BTreeMap<String, Colour>,
     keys: BTreeMap<String, Keys>,
@@ -855,9 +856,9 @@ hotkeys = [
     #[test]
     fn restore_session_default_on_and_most_specific_wins() {
         assert!(ok("").restore_session);
-        assert!(!ok("[t7s]\nrestore_session = false\n").restore_session);
+        assert!(!ok("[t7s]\nrestore-session = false\n").restore_session);
         let config = ok(
-            "[t7s]\nrestore_session = false\n[app]\nrestore_session = true\n",
+            "[t7s]\nrestore-session = false\n[app]\nrestore-session = true\n",
         );
         assert!(config.restore_session);
     }

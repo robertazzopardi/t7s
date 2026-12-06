@@ -1421,10 +1421,19 @@ impl App<'_> {
             }
             DatabaseExplorerState::TableData(schema_name, _)
             | DatabaseExplorerState::Columns(schema_name, _) => {
-                // Go back to tables in the same schema
+                // Restore / recent hotkeys may open a table before tables load.
+                explorer.connection.table = None;
                 if explorer.tables.is_some() {
                     explorer.state = DatabaseExplorerState::Tables(schema_name);
-                    explorer.connection.table = None;
+                } else if explorer.schemas.is_some() {
+                    explorer.connection.schema = None;
+                    explorer.state = DatabaseExplorerState::Schemas;
+                } else if is_sqlite {
+                    self.disconnect_from_database();
+                    self.refresh_connections();
+                } else {
+                    explorer.connection.schema = None;
+                    explorer.state = DatabaseExplorerState::Databases;
                 }
             }
             DatabaseExplorerState::Tables(_) => {

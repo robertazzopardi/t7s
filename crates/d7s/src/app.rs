@@ -138,8 +138,8 @@ pub struct App<'a> {
     pub(crate) latest_connect_key: Option<String>,
     /// In-progress `:table conn.db.schema.table` jump; any key cancels it.
     pub(crate) pending_nav: Option<PendingNav>,
-    /// Table to open after a startup session restore connect finishes.
-    pub(crate) pending_restore_table: Option<(String, String)>,
+    /// `(conn, schema, table)` to open after a startup restore connect finishes.
+    pub(crate) pending_restore_table: Option<(String, String, String)>,
     /// `W`: session-wide column layout (Fit / Content) for every data table.
     pub(crate) column_width_mode: ColumnWidthMode,
     /// Hide the top bar so main content uses the full height.
@@ -278,10 +278,10 @@ impl App<'_> {
         let Some(name) = PreferencesService::last_connection() else {
             return;
         };
-        if let Some(pair) =
+        if let Some((schema, table)) =
             self.database_explorer.recent_tables.first().cloned()
         {
-            self.pending_restore_table = Some(pair);
+            self.pending_restore_table = Some((name.clone(), schema, table));
         }
         self.connect_to_named_connection(&name);
     }
@@ -495,8 +495,9 @@ impl App<'_> {
                             password_modal.close();
                         }
                     }
-                    if let Some((schema, table)) =
+                    if let Some((conn, schema, table)) =
                         self.pending_restore_table.take()
+                        && conn_for_session.name == conn
                     {
                         self.load_table_data(&schema, &table);
                     }
@@ -1705,6 +1706,69 @@ mod tests {
         assert_eq!(app.state, AppState::ConnectionList);
     }
 
+    #[test]
+    fn missing_restore_connection_clears_pending() {
+        let mut app = App {
+            pending_restore_table: Some((
+                "gone".into(),
+                "sqlite_schema".into(),
+                "t".into(),
+            )),
+            ..Default::default()
+        };
+        app.connect_to_named_connection("gone");
+        assert!(app.pending_restore_table.is_none());
+        assert_eq!(app.state, AppState::ConnectionList);
+    }
+
+    #[test]
+    fn go_back_from_restored_table_without_tables_list() {
+        let mut app = App {
+            state: AppState::DatabaseConnected,
+            ..Default::default()
+        };
+        app.database_explorer.connection.r#type = ConnectionType::Postgres;
+        app.database_explorer.state =
+            DatabaseExplorerState::TableData("public".into(), "t".into());
+        app.database_explorer.tables = None;
+        app.go_back_in_database();
+        assert_eq!(
+            app.database_explorer.state,
+            DatabaseExplorerState::Databases
+        );
+    }
+
+    #[tokio::test]
+    async fn restore_pending_ignored_on_other_connection() {
+        let target = temp_sqlite("restore-other-target");
+        let other = temp_sqlite("restore-other-conn");
+        RusqliteConnection::open(&other.path)
+            .unwrap()
+            .execute_batch("CREATE TABLE u(a); INSERT INTO u VALUES (1);")
+            .unwrap();
+        let mut app = App::default();
+        app.database_explorer.connections = FilteredData::new(vec![
+            sqlite_conn("target", &target.path),
+            sqlite_conn("other", &other.path),
+        ]);
+        app.pending_restore_table =
+            Some(("target".into(), "sqlite_schema".into(), "t".into()));
+        app.connect_to_named_connection("other");
+        assert!(app.pending_restore_table.is_none());
+        drain_bg_work(&mut app).await;
+        assert_eq!(app.state, AppState::DatabaseConnected);
+        assert!(
+            !matches!(
+                &app.database_explorer.state,
+                DatabaseExplorerState::TableData(_, _)
+            ),
+            "restore table must not open on a different connection, got {:?}",
+            app.database_explorer.state
+        );
+        let _ = remove_file(&target.path);
+        let _ = remove_file(&other.path);
+    }
+
     #[tokio::test]
     async fn restore_session_opens_recent_table_after_connect() {
         let sqlite = temp_sqlite("restore-session");
@@ -1717,7 +1781,8 @@ mod tests {
             FilteredData::new(vec![sqlite_conn("restore", &sqlite.path)]);
         app.database_explorer.recent_tables =
             vec![("sqlite_schema".into(), "t".into())];
-        app.pending_restore_table = Some(("sqlite_schema".into(), "t".into()));
+        app.pending_restore_table =
+            Some(("restore".into(), "sqlite_schema".into(), "t".into()));
         app.connect_to_named_connection("restore");
         drain_bg_work(&mut app).await;
         assert_eq!(app.state, AppState::DatabaseConnected);

@@ -131,12 +131,12 @@ relative-row-numbers = true
 ```
 
 On startup, `d7s` reconnects the last connection and opens the most recent
-table (if any). Set `restore_session = false` under `[d7s]` (or `[t7s]`) to
+table (if any). Set `restore-session = false` under `[d7s]` (or `[t7s]`) to
 disable. CLI `-c`/`--connection` still wins; `D7S_DEMO` skips restore.
 
 ```toml
 [d7s]
-restore_session = false
+restore-session = false
 ```
 
 `d7s` won't start, and prints the error to stderr, if the file has a TOML

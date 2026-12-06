@@ -44,6 +44,14 @@ impl App<'_> {
 
     /// Connect, prompting for the password first when it isn't saved.
     fn connect_to(&mut self, connection: Connection) {
+        // A connect to a different name abandons a pending startup restore.
+        if self
+            .pending_restore_table
+            .as_ref()
+            .is_some_and(|(c, ..)| c != &connection.name)
+        {
+            self.pending_restore_table = None;
+        }
         if connection.r#type == ConnectionType::Sqlite {
             self.spawn_connect(connection, None);
             return;
@@ -198,6 +206,7 @@ impl App<'_> {
             .find(|c| c.name == name)
             .cloned()
         else {
+            self.pending_restore_table = None;
             self.set_status(format!("Connection not found: {name}"));
             return;
         };
