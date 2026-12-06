@@ -15,7 +15,7 @@ impl TableNavigationHandler {
 
     /// Leave horizontal/column focus. Returns `true` if a column was focused
     /// (caller should treat Esc/back as consumed).
-    pub fn clear_column_selection(view: &mut TableViewState) -> bool {
+    pub const fn clear_column_selection(view: &mut TableViewState) -> bool {
         if view.state.selected_column().is_none() {
             return false;
         }
