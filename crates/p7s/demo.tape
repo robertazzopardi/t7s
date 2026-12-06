@@ -47,9 +47,9 @@ Sleep 800ms
 
 # follow the selected process as it moves in the sort order
 Type "jj"
-Type "f"
+Type "F"
 Sleep 2.5s
-Type "f"
+Type "F"
 Sleep 800ms
 
 # describe the selected process

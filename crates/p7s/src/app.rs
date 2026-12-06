@@ -239,7 +239,7 @@ impl App {
             .position(|r| r.pid == pid && r.start_time == start_time)
     }
 
-    /// `f`: pin the highlight to the selected process, or release it.
+    /// `F`: pin the highlight to the selected process, or release it.
     pub(crate) fn toggle_follow(&mut self) {
         self.following = match self.following {
             Some(_) => None,
