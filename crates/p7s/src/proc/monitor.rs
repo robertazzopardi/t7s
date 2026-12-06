@@ -341,11 +341,8 @@ impl ProcessSource for DemoSource {
         let row = demo_snapshot().rows.into_iter().find(|r| r.pid == pid)?;
         // Describe always shows full argv (same as SystemMonitor), not the
         // table's COMMAND display mode.
-        let command = display_command(
-            &row.name,
-            &row.cmdline,
-            CommandDisplay::Cmdline,
-        );
+        let command =
+            display_command(&row.name, &row.cmdline, CommandDisplay::Cmdline);
         Some(format!(
             "PID:        {}\nName:       {}\nUser:       {}\nStatus:     \
              Sleep\nMemory:     {}\nVirtual:    {}\n\nCommand:\n  {}\n\n\
