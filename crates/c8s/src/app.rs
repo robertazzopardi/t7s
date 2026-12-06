@@ -422,107 +422,109 @@ impl App {
 
     pub(crate) fn drain_background_events(&mut self) {
         while let Ok(event) = self.bg_rx.try_recv() {
-            match event {
-                BackgroundEvent::Containers(mut rows) => {
-                    rows.sort_by_key(|r| r.name.to_lowercase());
-                    self.containers_all = rows;
-                    let filtered = self.visible_containers();
-                    apply_table_update(&mut self.containers, filtered);
-                }
-                BackgroundEvent::Images(mut rows) => {
-                    rows.sort_by_key(|r| r.repo_tags.to_lowercase());
-                    self.images_all = rows;
-                    let filtered =
-                        filter_rows(&self.images_all, &self.list_filter);
-                    apply_table_update(&mut self.images, filtered);
-                }
-                BackgroundEvent::Volumes(mut rows) => {
-                    rows.sort_by_key(|r| r.name.to_lowercase());
-                    self.volumes_all = rows;
-                    let filtered =
-                        filter_rows(&self.volumes_all, &self.list_filter);
-                    apply_table_update(&mut self.volumes, filtered);
-                }
-                BackgroundEvent::Networks(mut rows) => {
-                    rows.sort_by_key(|r| r.name.to_lowercase());
-                    self.networks_all = rows;
-                    let filtered =
-                        filter_rows(&self.networks_all, &self.list_filter);
-                    apply_table_update(&mut self.networks, filtered);
-                }
-                BackgroundEvent::PollError(e) => {
-                    self.set_status(format!("Refresh failed: {e}"));
-                }
-                BackgroundEvent::Processes(rows) => {
-                    apply_table_update(&mut self.processes, rows);
-                }
-                BackgroundEvent::Status(msg) => self.set_status(msg),
-                BackgroundEvent::LogRestarted { id, since } => {
-                    if self.log_prev_key.as_deref() != Some(id.as_str()) {
-                        continue;
-                    }
-                    let lines = mem::take(&mut self.log_lines);
-                    self.log_prev_runs.insert(id, (since, lines));
-                    self.log_show_prev = false;
-                    self.log_scroll = 0;
-                    self.log_follow = true;
-                    self.set_status(
-                        "Container restarted; p shows the previous run",
-                    );
-                }
-                BackgroundEvent::ProcessError(e) => {
-                    self.set_status(format!("Processes unavailable: {e}"));
-                }
-                BackgroundEvent::LogLine(line) => {
-                    const MAX_LOG_LINES: usize = 5000;
-                    let parsed = line
-                        .as_bytes()
-                        .into_text()
-                        .unwrap_or_else(|_| Text::raw(line));
-                    self.log_lines.extend(parsed.lines);
-                    if self.log_lines.len() > MAX_LOG_LINES {
-                        let drop = self.log_lines.len() - MAX_LOG_LINES;
-                        self.log_lines.drain(..drop);
-                        if !self.log_show_prev {
-                            self.log_scroll =
-                                self.log_scroll.saturating_sub(drop);
-                        }
-                    }
-                }
-                BackgroundEvent::ActionDone { key, message }
-                | BackgroundEvent::ActionFailed { key, message } => {
-                    self.in_flight.end(&key);
-                    self.set_status(message);
-                }
-                BackgroundEvent::DescribeReady { key, name, text } => {
-                    self.in_flight.end(&key);
-                    // Requested from the list; the user may have opened logs etc. since.
-                    if matches!(self.state, AppState::List) {
-                        self.show_describe(name, text);
-                    }
-                }
-                BackgroundEvent::Connected(client) => {
-                    self.in_flight.end(DAEMON_KEY);
-                    self.docker = Some(client);
-                    self.state = AppState::List;
-                    self.start_polling();
-                    // Keep a config warning set at startup visible.
-                    if self.status_line.message().is_empty() {
-                        self.set_status("Connected to Docker");
-                    }
-                }
-                BackgroundEvent::ConnectFailed(msg) => {
-                    self.in_flight.end(DAEMON_KEY);
-                    self.state = AppState::ConnectError(msg);
-                }
-                BackgroundEvent::DaemonHealthOk(health) => {
-                    self.in_flight.end(DAEMON_KEY);
-                    if matches!(self.state, AppState::List) {
-                        self.state = AppState::Info(health);
-                    }
-                }
-                BackgroundEvent::ExecOutput => {}
+            self.handle_background_event(event);
+        }
+    }
+
+    fn handle_background_event(&mut self, event: BackgroundEvent) {
+        match event {
+            BackgroundEvent::Containers(mut rows) => {
+                rows.sort_by_key(|r| r.name.to_lowercase());
+                self.containers_all = rows;
+                let filtered = self.visible_containers();
+                apply_table_update(&mut self.containers, filtered);
             }
+            BackgroundEvent::Images(mut rows) => {
+                rows.sort_by_key(|r| r.repo_tags.to_lowercase());
+                self.images_all = rows;
+                let filtered = filter_rows(&self.images_all, &self.list_filter);
+                apply_table_update(&mut self.images, filtered);
+            }
+            BackgroundEvent::Volumes(mut rows) => {
+                rows.sort_by_key(|r| r.name.to_lowercase());
+                self.volumes_all = rows;
+                let filtered =
+                    filter_rows(&self.volumes_all, &self.list_filter);
+                apply_table_update(&mut self.volumes, filtered);
+            }
+            BackgroundEvent::Networks(mut rows) => {
+                rows.sort_by_key(|r| r.name.to_lowercase());
+                self.networks_all = rows;
+                let filtered =
+                    filter_rows(&self.networks_all, &self.list_filter);
+                apply_table_update(&mut self.networks, filtered);
+            }
+            BackgroundEvent::PollError(e) => {
+                self.set_status(format!("Refresh failed: {e}"));
+            }
+            BackgroundEvent::Processes(rows) => {
+                apply_table_update(&mut self.processes, rows);
+            }
+            BackgroundEvent::Status(msg) => self.set_status(msg),
+            BackgroundEvent::LogRestarted { id, since } => {
+                if self.log_prev_key.as_deref() != Some(id.as_str()) {
+                    return;
+                }
+                let lines = mem::take(&mut self.log_lines);
+                self.log_prev_runs.insert(id, (since, lines));
+                self.log_show_prev = false;
+                self.log_scroll = 0;
+                self.log_follow = true;
+                self.set_status(
+                    "Container restarted; p shows the previous run",
+                );
+            }
+            BackgroundEvent::ProcessError(e) => {
+                self.set_status(format!("Processes unavailable: {e}"));
+            }
+            BackgroundEvent::LogLine(line) => {
+                const MAX_LOG_LINES: usize = 5000;
+                let parsed = line
+                    .as_bytes()
+                    .into_text()
+                    .unwrap_or_else(|_| Text::raw(line));
+                self.log_lines.extend(parsed.lines);
+                if self.log_lines.len() > MAX_LOG_LINES {
+                    let drop = self.log_lines.len() - MAX_LOG_LINES;
+                    self.log_lines.drain(..drop);
+                    if !self.log_show_prev {
+                        self.log_scroll = self.log_scroll.saturating_sub(drop);
+                    }
+                }
+            }
+            BackgroundEvent::ActionDone { key, message }
+            | BackgroundEvent::ActionFailed { key, message } => {
+                self.in_flight.end(&key);
+                self.set_status(message);
+            }
+            BackgroundEvent::DescribeReady { key, name, text } => {
+                self.in_flight.end(&key);
+                // Requested from the list; the user may have opened logs etc. since.
+                if matches!(self.state, AppState::List) {
+                    self.show_describe(name, text);
+                }
+            }
+            BackgroundEvent::Connected(client) => {
+                self.in_flight.end(DAEMON_KEY);
+                self.docker = Some(client);
+                self.state = AppState::List;
+                self.start_polling();
+                // Keep a config warning set at startup visible.
+                if self.status_line.message().is_empty() {
+                    self.set_status("Connected to Docker");
+                }
+            }
+            BackgroundEvent::ConnectFailed(msg) => {
+                self.in_flight.end(DAEMON_KEY);
+                self.state = AppState::ConnectError(msg);
+            }
+            BackgroundEvent::DaemonHealthOk(health) => {
+                self.in_flight.end(DAEMON_KEY);
+                if matches!(self.state, AppState::List) {
+                    self.state = AppState::Info(health);
+                }
+            }
+            BackgroundEvent::ExecOutput => {}
         }
     }
 

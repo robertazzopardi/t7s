@@ -38,7 +38,10 @@ impl App {
                 Ok(())
             }
             AppState::Connecting => Ok(()),
-            AppState::List => self.on_key_list(key),
+            AppState::List => {
+                self.on_key_list(key);
+                Ok(())
+            }
             AppState::Logs { .. } => {
                 self.on_key_logs(key);
                 Ok(())
@@ -387,7 +390,7 @@ impl App {
         }
     }
 
-    fn on_key_list(&mut self, key: KeyEvent) -> Result<()> {
+    fn on_key_list(&mut self, key: KeyEvent) {
         if let Some(dialog) = self.confirm_dialog.as_mut() {
             match dialog.handle_key_events(key) {
                 DialogAction::Submit => {
@@ -402,15 +405,15 @@ impl App {
                 }
                 DialogAction::None => {}
             }
-            return Ok(());
+            return;
         }
 
         if self.on_key_list_filter_or_quit(key) {
-            return Ok(());
+            return;
         }
 
         if plain(key) == KeyCode::Esc && self.clear_list_column_selection() {
-            return Ok(());
+            return;
         }
 
         let screen = self.list_screen();
@@ -466,7 +469,6 @@ impl App {
                 }
             }
         }
-        Ok(())
     }
 
     /// Switch the active list view. Selection state per resource kind is
