@@ -162,10 +162,9 @@ mod tests {
     #![allow(clippy::indexing_slicing)]
 
     use core::fmt::Write as _;
-    use std::time::{Instant, SystemTime};
-
     #[cfg(unix)]
     use std::env::temp_dir;
+    use std::time::{Instant, SystemTime};
 
     use ratatui::{Terminal, backend::TestBackend, buffer::Cell};
 

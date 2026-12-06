@@ -465,7 +465,7 @@ mod tests {
         assert_eq!(resolve_dir(Path::new("~"), Some(&home)), abs_home);
         assert_eq!(
             resolve_dir(Path::new("~/src"), Some(&home)),
-            absolute(&home.join("src")).unwrap_or_else(|_| home.join("src"))
+            absolute(home.join("src")).unwrap_or_else(|_| home.join("src"))
         );
         let rel = resolve_dir(Path::new("src"), Some(&home));
         assert!(rel.is_absolute() && rel.ends_with("src"), "{rel:?}");

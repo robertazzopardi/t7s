@@ -1,3 +1,6 @@
+//! PTY integration tests need a POSIX `sh`; Windows smoke has none.
+#![cfg(unix)]
+
 use std::{
     io::ErrorKind,
     path::Path,

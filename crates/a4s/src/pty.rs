@@ -306,6 +306,8 @@ mod tests {
         assert_eq!(rx.try_iter().collect::<Vec<_>>(), [b"\x1b[1;1R".to_vec()]);
     }
 
+    // Needs `/bin/sh`; Windows smoke has none.
+    #[cfg(unix)]
     #[test]
     fn child_sees_xterm_term_and_no_term_program() {
         let pty = Pty::spawn(
