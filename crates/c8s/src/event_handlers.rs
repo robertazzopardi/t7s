@@ -3,9 +3,9 @@ use core::mem::take;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use k9tui::{
     bg::spawn_keyed,
-    error::Result,
     event::is_ctrl_c,
     keymap::{Nav, plain},
+    pty::keys::{encode, encode_paste},
     theme,
     widgets::{
         modal::{ConfirmDialog, DialogAction},
@@ -24,37 +24,72 @@ impl App {
     pub fn on_key_event<B: Backend>(
         &mut self,
         key: KeyEvent,
-        terminal: &mut Terminal<B>,
-    ) -> Result<()> {
+        _terminal: &mut Terminal<B>,
+    ) {
         // The remove dialog reads its own keys.
         if is_ctrl_c(key) && self.confirm_dialog.is_none() {
             self.quit();
-            return Ok(());
+            return;
         }
         match &self.state {
             AppState::ConnectError(_) => {
                 self.on_key_connect_error(key);
-                Ok(())
             }
-            AppState::Connecting => Ok(()),
-            AppState::List => self.on_key_list(key, terminal),
+            AppState::Connecting => {}
+            AppState::List => {
+                self.on_key_list(key);
+            }
             AppState::Logs { .. } => {
                 self.on_key_logs(key);
-                Ok(())
             }
             AppState::Info(_) => {
                 self.on_key_info(key);
-                Ok(())
             }
             AppState::Describe { .. } => {
                 self.on_key_describe(key);
-                Ok(())
             }
             AppState::Processes { .. } => {
                 self.on_key_processes(key);
-                Ok(())
+            }
+            AppState::Exec { .. } => {
+                self.on_key_exec(key);
             }
         }
+    }
+
+    fn on_key_exec(&mut self, key: KeyEvent) {
+        match self.config.keymap.action("exec", plain(key)) {
+            "back" | "quit" => {
+                self.close_exec();
+                return;
+            }
+            "fullscreen" => {
+                self.fullscreen = !self.fullscreen;
+                return;
+            }
+            _ => {}
+        }
+        if plain(key) == KeyCode::Esc {
+            self.close_exec();
+            return;
+        }
+        let AppState::Exec { pty, .. } = &mut self.state else {
+            return;
+        };
+        let bytes = encode(
+            key,
+            pty.kitty_keys(),
+            pty.screen().screen().application_cursor(),
+        );
+        let _ = pty.write(&bytes);
+    }
+
+    pub(crate) fn handle_paste(&mut self, text: &str) {
+        let AppState::Exec { pty, .. } = &mut self.state else {
+            return;
+        };
+        let bracketed = pty.screen().screen().bracketed_paste();
+        let _ = pty.write(&encode_paste(text, bracketed));
     }
 
     fn on_key_info(&mut self, key: KeyEvent) {
@@ -346,11 +381,7 @@ impl App {
         }
     }
 
-    fn on_key_list<B: Backend>(
-        &mut self,
-        key: KeyEvent,
-        terminal: &mut Terminal<B>,
-    ) -> Result<()> {
+    fn on_key_list(&mut self, key: KeyEvent) {
         if let Some(dialog) = self.confirm_dialog.as_mut() {
             match dialog.handle_key_events(key) {
                 DialogAction::Submit => {
@@ -365,15 +396,15 @@ impl App {
                 }
                 DialogAction::None => {}
             }
-            return Ok(());
+            return;
         }
 
         if self.on_key_list_filter_or_quit(key) {
-            return Ok(());
+            return;
         }
 
         if plain(key) == KeyCode::Esc && self.clear_list_column_selection() {
-            return Ok(());
+            return;
         }
 
         let screen = self.list_screen();
@@ -418,7 +449,7 @@ impl App {
             "describe" => self.describe_selected(),
             "exec" if on_containers => {
                 if let Some(row) = self.selected_container().cloned() {
-                    self.exec_shell(terminal, &row.id)?;
+                    self.exec_shell(&row.id, &row.name);
                 }
             }
             "health" => self.open_daemon_health(),
@@ -429,7 +460,6 @@ impl App {
                 }
             }
         }
-        Ok(())
     }
 
     /// Switch the active list view. Selection state per resource kind is
@@ -774,12 +804,12 @@ mod tests {
         let mut t = term();
         for k in [shift_d(), key(KeyCode::Delete)] {
             let mut app = app();
-            app.on_key_event(k, &mut t).unwrap();
+            app.on_key_event(k, &mut t);
             assert!(app.confirm_dialog.is_some(), "{k:?}");
         }
         for k in [char_key('d'), key(KeyCode::Enter)] {
             let mut app = app();
-            app.on_key_event(k, &mut t).unwrap();
+            app.on_key_event(k, &mut t);
             assert!(app.confirm_dialog.is_none(), "{k:?}");
             flush_background(&mut app).await;
             let out = screen(&mut app, &mut t);
@@ -874,9 +904,9 @@ mod tests {
         let mut app = app();
         let mut t = term();
         assert!(app.config.keymap.set("images", KeyCode::Char('z')));
-        app.on_key_event(char_key('2'), &mut t).unwrap();
+        app.on_key_event(char_key('2'), &mut t);
         assert_eq!(app.view, ResourceKind::Containers, "old key released");
-        app.on_key_event(char_key('z'), &mut t).unwrap();
+        app.on_key_event(char_key('z'), &mut t);
         assert_eq!(app.view, ResourceKind::Images);
     }
 
@@ -885,15 +915,15 @@ mod tests {
         let mut app = app();
         let mut t = term();
         assert_eq!(app.view, ResourceKind::Containers);
-        app.on_key_event(char_key(']'), &mut t).unwrap();
+        app.on_key_event(char_key(']'), &mut t);
         assert_eq!(app.view, ResourceKind::Images);
-        app.on_key_event(char_key(']'), &mut t).unwrap();
+        app.on_key_event(char_key(']'), &mut t);
         assert_eq!(app.view, ResourceKind::Volumes);
-        app.on_key_event(char_key(']'), &mut t).unwrap();
+        app.on_key_event(char_key(']'), &mut t);
         assert_eq!(app.view, ResourceKind::Networks);
-        app.on_key_event(char_key(']'), &mut t).unwrap();
+        app.on_key_event(char_key(']'), &mut t);
         assert_eq!(app.view, ResourceKind::Containers);
-        app.on_key_event(char_key('['), &mut t).unwrap();
+        app.on_key_event(char_key('['), &mut t);
         assert_eq!(app.view, ResourceKind::Networks);
     }
 
@@ -902,8 +932,8 @@ mod tests {
         let mut app = app();
         let mut t = term();
         assert!(app.config.keymap.set("down", KeyCode::Char('x')));
-        app.on_key_event(char_key('/'), &mut t).unwrap();
-        app.on_key_event(char_key('x'), &mut t).unwrap();
+        app.on_key_event(char_key('/'), &mut t);
+        app.on_key_event(char_key('x'), &mut t);
         assert_eq!(app.list_filter, "x");
     }
 
@@ -924,26 +954,26 @@ mod tests {
         let mut t = term();
         assert_eq!(app.containers.view.state.selected_column(), None);
 
-        app.on_key_event(key(KeyCode::Right), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Right), &mut t);
         assert_eq!(app.containers.view.state.selected_column(), Some(0));
-        app.on_key_event(key(KeyCode::Right), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Right), &mut t);
         assert_eq!(app.containers.view.state.selected_column(), Some(1));
 
-        app.on_key_event(char_key('$'), &mut t).unwrap();
+        app.on_key_event(char_key('$'), &mut t);
         assert_eq!(
             app.containers.view.state.selected_column(),
             Some(ContainerRow::cols().len() - 1)
         );
-        app.on_key_event(char_key('0'), &mut t).unwrap();
+        app.on_key_event(char_key('0'), &mut t);
         assert_eq!(app.containers.view.state.selected_column(), Some(0));
 
-        app.on_key_event(key(KeyCode::Left), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Left), &mut t);
         assert_eq!(
             app.containers.view.state.selected_column(),
             Some(ContainerRow::cols().len() - 1)
         );
 
-        app.on_key_event(key(KeyCode::Esc), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Esc), &mut t);
         assert_eq!(
             app.containers.view.state.selected_column(),
             None,
@@ -955,7 +985,7 @@ mod tests {
     async fn l_still_opens_logs_not_column_right() {
         let mut app = app();
         let mut t = term();
-        app.on_key_event(char_key('l'), &mut t).unwrap();
+        app.on_key_event(char_key('l'), &mut t);
         assert!(matches!(app.state, AppState::Logs { .. }));
         assert_eq!(app.containers.view.state.selected_column(), None);
     }
@@ -1031,8 +1061,7 @@ mod tests {
         app.on_key_event(
             KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
             &mut t,
-        )
-        .unwrap();
+        );
         assert!(!app.running);
         assert_eq!(app.log_filter, "");
     }
@@ -1044,7 +1073,7 @@ mod tests {
         app.running = true;
         app.state = AppState::Connecting;
         let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
-        app.on_key_event(ctrl_c, &mut t).unwrap();
+        app.on_key_event(ctrl_c, &mut t);
         assert!(!app.running);
     }
 
@@ -1053,13 +1082,13 @@ mod tests {
         let mut app = app();
         let mut t = term();
         assert!(app.config.keymap.set("remove", KeyCode::Char('x')));
-        app.on_key_event(shift_d(), &mut t).unwrap();
+        app.on_key_event(shift_d(), &mut t);
         assert!(app.confirm_dialog.is_none(), "old key is released");
-        app.on_key_event(char_key('x'), &mut t).unwrap();
+        app.on_key_event(char_key('x'), &mut t);
         assert!(app.confirm_dialog.is_some(), "new key fires");
         app.confirm_dialog = None;
         app.pending_remove = None;
-        app.on_key_event(key(KeyCode::Delete), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Delete), &mut t);
         assert!(app.confirm_dialog.is_none(), "a remap replaces the list");
     }
 
@@ -1071,12 +1100,12 @@ mod tests {
             assert!(
                 released.config.keymap.set("start-stop", KeyCode::Char('x'))
             );
-            released.on_key_event(char_key(c), &mut t).unwrap();
+            released.on_key_event(char_key(c), &mut t);
             assert!(released.in_flight.is_empty(), "{c} is released");
         }
         let mut app = app();
         assert!(app.config.keymap.set("start-stop", KeyCode::Char('x')));
-        app.on_key_event(char_key('x'), &mut t).unwrap();
+        app.on_key_event(char_key('x'), &mut t);
         assert!(!app.in_flight.is_empty(), "x fires");
     }
 
@@ -1087,7 +1116,7 @@ mod tests {
                 let mut app = app();
                 let mut t = term();
                 app.switch_view(kind);
-                app.on_key_event(char_key(c), &mut t).unwrap();
+                app.on_key_event(char_key(c), &mut t);
                 assert_eq!(app.state, AppState::List, "{kind:?} {c}");
                 assert!(app.in_flight.is_empty(), "{kind:?} {c}");
                 assert!(!app.running_only, "{kind:?} {c}");
@@ -1102,14 +1131,14 @@ mod tests {
         app.running = true;
         assert!(app.config.keymap.set("quit", KeyCode::Char('z')));
         assert!(app.config.keymap.set("search", KeyCode::Char('x')));
-        app.on_key_event(char_key('q'), &mut t).unwrap();
+        app.on_key_event(char_key('q'), &mut t);
         assert!(app.running, "old quit key is released");
-        app.on_key_event(char_key('/'), &mut t).unwrap();
+        app.on_key_event(char_key('/'), &mut t);
         assert!(!app.list_search_open, "old search key is released");
-        app.on_key_event(char_key('x'), &mut t).unwrap();
+        app.on_key_event(char_key('x'), &mut t);
         assert!(app.list_search_open, "new search key fires");
-        app.on_key_event(key(KeyCode::Esc), &mut t).unwrap();
-        app.on_key_event(char_key('z'), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Esc), &mut t);
+        app.on_key_event(char_key('z'), &mut t);
         assert!(!app.running, "new quit key fires");
     }
 
@@ -1172,7 +1201,7 @@ mod tests {
         let out = screen(&mut app, &mut t);
         assert!(out.contains("db"), "{out}");
         assert_fully_painted(&t);
-        app.on_key_event(shift_d(), &mut t).unwrap();
+        app.on_key_event(shift_d(), &mut t);
         screen(&mut app, &mut t);
         assert_fully_painted(&t);
         theme::override_for_thread(None);
@@ -1203,7 +1232,7 @@ mod tests {
             let mut app = app();
             let mut t = term();
             app.switch_view(kind);
-            app.on_key_event(key(KeyCode::Char('i')), &mut t).unwrap();
+            app.on_key_event(key(KeyCode::Char('i')), &mut t);
             flush_background(&mut app).await;
             assert_eq!(app.state, AppState::List, "{kind:?}");
             let out = screen(&mut app, &mut t);
@@ -1218,7 +1247,7 @@ mod tests {
             let mut t = term();
             app.running = true;
             app.state = AppState::Info(DaemonHealth::default());
-            app.on_key_event(key(code), &mut t).unwrap();
+            app.on_key_event(key(code), &mut t);
             assert_eq!(app.state, AppState::List, "{code:?}");
             assert!(app.running, "{code:?} must not quit");
         }
@@ -1229,8 +1258,7 @@ mod tests {
         app.on_key_event(
             KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
             &mut t,
-        )
-        .unwrap();
+        );
         assert!(!app.running);
     }
 
@@ -1241,7 +1269,7 @@ mod tests {
                 let mut app = app();
                 let mut t = term();
                 app.switch_view(kind);
-                app.on_key_event(key(code), &mut t).unwrap();
+                app.on_key_event(key(code), &mut t);
                 flush_background(&mut app).await;
                 // Reached the inspect call (daemon unreachable) rather than
                 // the old "only available for containers" refusal.
@@ -1258,14 +1286,14 @@ mod tests {
             let mut app = app();
             let mut t = term();
             app.switch_view(kind);
-            app.on_key_event(shift_d(), &mut t).unwrap();
+            app.on_key_event(shift_d(), &mut t);
             assert!(app.confirm_dialog.is_some(), "{kind:?}");
             assert_eq!(app.pending_remove.as_ref().map(|p| p.0), Some(kind));
             assert_eq!(app.state, AppState::List, "D must not describe");
 
             // Default is No: move to Yes, then Enter attempts the removal.
-            app.on_key_event(key(KeyCode::Left), &mut t).unwrap();
-            app.on_key_event(key(KeyCode::Enter), &mut t).unwrap();
+            app.on_key_event(key(KeyCode::Left), &mut t);
+            app.on_key_event(key(KeyCode::Enter), &mut t);
             assert!(app.confirm_dialog.is_none());
             assert!(app.pending_remove.is_none());
             flush_background(&mut app).await;
@@ -1278,8 +1306,8 @@ mod tests {
     async fn enter_on_default_no_does_not_remove() {
         let mut app = app();
         let mut t = term();
-        app.on_key_event(shift_d(), &mut t).unwrap();
-        app.on_key_event(key(KeyCode::Enter), &mut t).unwrap();
+        app.on_key_event(shift_d(), &mut t);
+        app.on_key_event(key(KeyCode::Enter), &mut t);
         assert!(app.confirm_dialog.is_none() && app.pending_remove.is_none());
         let out = screen(&mut app, &mut t);
         assert!(!out.contains("Remove failed"), "{out}");
@@ -1290,12 +1318,12 @@ mod tests {
         let mut app = app();
         let mut t = term();
         app.switch_view(ResourceKind::Volumes);
-        app.on_key_event(key(KeyCode::Delete), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Delete), &mut t);
         assert_eq!(
             app.pending_remove,
             Some((ResourceKind::Volumes, "data".to_string()))
         );
-        app.on_key_event(key(KeyCode::Esc), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Esc), &mut t);
         assert!(app.confirm_dialog.is_none() && app.pending_remove.is_none());
     }
 
@@ -1303,8 +1331,8 @@ mod tests {
     async fn esc_cancels_confirm_without_removing() {
         let mut app = app();
         let mut t = term();
-        app.on_key_event(shift_d(), &mut t).unwrap();
-        app.on_key_event(key(KeyCode::Esc), &mut t).unwrap();
+        app.on_key_event(shift_d(), &mut t);
+        app.on_key_event(key(KeyCode::Esc), &mut t);
         let out = screen(&mut app, &mut t);
         assert!(!out.contains("Remove failed"));
         assert!(app.pending_remove.is_none());
@@ -1315,7 +1343,7 @@ mod tests {
         let mut app = app();
         let mut t = term();
         app.switch_view(ResourceKind::Networks);
-        app.on_key_event(shift_d(), &mut t).unwrap();
+        app.on_key_event(shift_d(), &mut t);
         let out = screen(&mut app, &mut t);
         assert!(out.contains("Remove Network?"), "{out}");
         assert!(out.contains("Remove Network 'backend'?"));
@@ -1339,18 +1367,18 @@ mod tests {
         assert!(out.contains("line-0"));
         assert!(!out.contains("line-99"));
 
-        app.on_key_event(key(KeyCode::Char('G')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char('G')), &mut t);
         let out = screen(&mut app, &mut t);
         assert!(out.contains("line-99"));
         assert!(!out.contains("line-0\n") || app.describe_scroll > 0);
 
-        app.on_key_event(key(KeyCode::Esc), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Esc), &mut t);
         assert_eq!(app.state, AppState::List);
     }
 
     fn type_cmd(app: &mut App, t: &mut Term, s: &str) {
         for c in s.chars() {
-            app.on_key_event(key(KeyCode::Char(c)), t).unwrap();
+            app.on_key_event(key(KeyCode::Char(c)), t);
         }
     }
 
@@ -1358,7 +1386,7 @@ mod tests {
     async fn colon_bar_types_completes_runs_and_switches_view() {
         let mut app = app();
         let mut t = term();
-        app.on_key_event(key(KeyCode::Char(':')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char(':')), &mut t);
         assert!(app.command_mode && app.list_search_open);
         type_cmd(&mut app, &mut t, "im");
         assert_eq!(app.command_text, "im");
@@ -1366,9 +1394,9 @@ mod tests {
         let out = screen(&mut app, &mut t);
         assert!(out.contains(" Command "), "{out}");
         assert!(out.contains(":images"), "dim ghost completion: {out}");
-        app.on_key_event(key(KeyCode::Tab), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Tab), &mut t);
         assert_eq!(app.command_text, "images");
-        app.on_key_event(key(KeyCode::Enter), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Enter), &mut t);
         assert!(!app.command_mode && !app.list_search_open);
         assert_eq!(app.view, ResourceKind::Images);
     }
@@ -1379,7 +1407,7 @@ mod tests {
         let mut app = app();
         let mut t = term();
         let w = KeyEvent::new(KeyCode::Char('W'), KeyModifiers::SHIFT);
-        app.on_key_event(w, &mut t).unwrap();
+        app.on_key_event(w, &mut t);
         assert_eq!(app.column_width_mode, Content);
         assert_eq!(app.status_line.message(), "Column width: Content");
         assert_eq!(app.networks.view.column_width_mode, Content);
@@ -1388,7 +1416,7 @@ mod tests {
         app.processes = TableDataState::new(Vec::new());
         screen(&mut app, &mut t);
         assert_eq!(app.processes.view.column_width_mode, Content);
-        app.on_key_event(w, &mut t).unwrap();
+        app.on_key_event(w, &mut t);
         assert_eq!(app.images.view.column_width_mode, Fit);
     }
 
@@ -1401,37 +1429,36 @@ mod tests {
             ("n", ResourceKind::Networks),
             ("c", ResourceKind::Containers),
         ] {
-            app.on_key_event(key(KeyCode::Char(':')), &mut t).unwrap();
+            app.on_key_event(key(KeyCode::Char(':')), &mut t);
             type_cmd(&mut app, &mut t, cmd);
-            app.on_key_event(key(KeyCode::Enter), &mut t).unwrap();
+            app.on_key_event(key(KeyCode::Enter), &mut t);
             assert_eq!(app.view, kind, "{cmd}");
         }
-        app.on_key_event(key(KeyCode::Char(':')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char(':')), &mut t);
         type_cmd(&mut app, &mut t, "zz");
-        app.on_key_event(key(KeyCode::Enter), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Enter), &mut t);
         assert_eq!(app.view, ResourceKind::Containers);
         assert!(screen(&mut app, &mut t).contains("Unknown command: zz"));
 
-        app.on_key_event(key(KeyCode::Char(':')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char(':')), &mut t);
         type_cmd(&mut app, &mut t, "images");
-        app.on_key_event(key(KeyCode::Esc), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Esc), &mut t);
         assert!(!app.command_mode && !app.list_search_open);
         assert_eq!(app.view, ResourceKind::Containers);
 
         app.running = true;
-        app.on_key_event(key(KeyCode::Char(':')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char(':')), &mut t);
         app.on_key_event(
             KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
             &mut t,
-        )
-        .unwrap();
+        );
         assert!(!app.running);
 
-        app.on_key_event(key(KeyCode::Esc), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Esc), &mut t);
         app.running = true;
-        app.on_key_event(key(KeyCode::Char(':')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char(':')), &mut t);
         type_cmd(&mut app, &mut t, "quit");
-        app.on_key_event(key(KeyCode::Enter), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Enter), &mut t);
         assert!(!app.running);
     }
 
@@ -1439,8 +1466,8 @@ mod tests {
     async fn colon_is_text_in_search_and_inert_in_other_views() {
         let mut app = app();
         let mut t = term();
-        app.on_key_event(key(KeyCode::Char('/')), &mut t).unwrap();
-        app.on_key_event(key(KeyCode::Char(':')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char('/')), &mut t);
+        app.on_key_event(key(KeyCode::Char(':')), &mut t);
         assert!(!app.command_mode);
         assert_eq!(app.list_filter, ":");
 
@@ -1449,7 +1476,7 @@ mod tests {
             name: "web".into(),
             text: "x".into(),
         };
-        app.on_key_event(key(KeyCode::Char(':')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char(':')), &mut t);
         assert!(!app.command_mode && !app.list_search_open);
     }
 
@@ -1458,9 +1485,9 @@ mod tests {
     }
 
     fn colon(app: &mut App, t: &mut Term, cmd: &str) {
-        app.on_key_event(key(KeyCode::Char(':')), t).unwrap();
+        app.on_key_event(key(KeyCode::Char(':')), t);
         type_cmd(app, t, cmd);
-        app.on_key_event(key(KeyCode::Enter), t).unwrap();
+        app.on_key_event(key(KeyCode::Enter), t);
     }
 
     #[tokio::test]
@@ -1480,12 +1507,12 @@ mod tests {
         colon(&mut app, &mut t, "🦀é");
         // (wide glyphs render as glyph + filler cell, so only match the prefix)
         assert!(screen(&mut app, &mut t).contains("Unknown command: 🦀"));
-        app.on_key_event(key(KeyCode::Char(':')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char(':')), &mut t);
         type_cmd(&mut app, &mut t, "🦀é");
-        app.on_key_event(key(KeyCode::Backspace), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Backspace), &mut t);
         assert_eq!(app.command_text, "🦀");
-        app.on_key_event(key(KeyCode::Backspace), &mut t).unwrap();
-        app.on_key_event(key(KeyCode::Backspace), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Backspace), &mut t);
+        app.on_key_event(key(KeyCode::Backspace), &mut t);
         assert_eq!(app.command_text, "");
         let _ = screen(&mut app, &mut t);
     }
@@ -1495,24 +1522,23 @@ mod tests {
         let mut app = app();
         let mut t = term();
         // Applied row filter survives a cancelled command and a `/` after.
-        app.on_key_event(key(KeyCode::Char('/')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char('/')), &mut t);
         type_cmd(&mut app, &mut t, "web");
-        app.on_key_event(key(KeyCode::Enter), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Enter), &mut t);
         assert_eq!(app.list_filter, "web");
-        app.on_key_event(key(KeyCode::Char(':')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char(':')), &mut t);
         type_cmd(&mut app, &mut t, "zz");
-        app.on_key_event(ctrl('w'), &mut t).unwrap();
+        app.on_key_event(ctrl('w'), &mut t);
         app.on_key_event(
             KeyEvent::new(KeyCode::Char('x'), KeyModifiers::ALT),
             &mut t,
-        )
-        .unwrap();
+        );
         assert_eq!(app.command_text, "zz", "Ctrl/Alt chords are not text");
         assert_eq!(app.list_filter, "web", "typing a command never filters");
-        app.on_key_event(key(KeyCode::Esc), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Esc), &mut t);
         assert_eq!(app.list_filter, "web", "Esc must not clear the filter");
         assert!(!app.command_mode && app.command_text.is_empty());
-        app.on_key_event(key(KeyCode::Char('/')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char('/')), &mut t);
         assert!(app.list_search_open && !app.command_mode);
         type_cmd(&mut app, &mut t, "x");
         assert_eq!(app.list_filter, "webx", "`/` is a normal filter again");
@@ -1523,7 +1549,7 @@ mod tests {
         let mut app = app();
         let mut t = term();
         app.open_logs("c1", "web");
-        app.on_key_event(key(KeyCode::Char('p')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char('p')), &mut t);
         assert!(!app.log_show_prev, "nothing to show before a restart");
 
         let tx = app.bg_tx.clone();
@@ -1545,16 +1571,16 @@ mod tests {
         assert_eq!(app.log_prev(), Some(&old));
         assert_eq!(app.log_lines, vec![Line::from("new")]);
 
-        app.on_key_event(key(KeyCode::Char('p')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char('p')), &mut t);
         assert!(app.log_show_prev);
-        app.on_key_event(key(KeyCode::Char('p')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char('p')), &mut t);
         assert!(!app.log_show_prev);
 
         // Leaving and reopening the logs keeps the previous run.
         app.close_logs();
         app.open_logs("c1", "web");
         assert_eq!(app.log_prev(), Some(&old));
-        app.on_key_event(key(KeyCode::Char('p')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char('p')), &mut t);
         assert!(app.log_show_prev);
     }
 
@@ -1562,17 +1588,14 @@ mod tests {
     async fn shift_h_in_logs_reloads_same_source_keeping_back_state() {
         let mut app = app();
         let mut t = term();
-        let back = AppState::Processes {
-            id: "c1".into(),
-            name: "web".into(),
-        };
+        let back = ("c1".into(), "web".into());
         app.state = AppState::Logs {
             id: "c1".into(),
             name: "web".into(),
         };
         app.logs_back = Some(back.clone());
         app.log_files = Some(vec!["/var/log/app.log".into()]);
-        app.on_key_event(key(KeyCode::Char('H')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char('H')), &mut t);
         assert!(matches!(&app.state, AppState::Logs { id, .. } if id == "c1"));
         assert_eq!(app.logs_back, Some(back));
         assert_eq!(app.log_files, Some(vec!["/var/log/app.log".into()]));
@@ -1584,28 +1607,28 @@ mod tests {
         let mut app = app();
         let mut t = term();
         app.running = true;
-        app.on_key_event(key(KeyCode::Char(':')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char(':')), &mut t);
         type_cmd(&mut app, &mut t, "q");
         assert!(app.running, "q is typed, not a quit key, until Enter");
-        app.on_key_event(key(KeyCode::Esc), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Esc), &mut t);
 
         // Confirm dialog open: `:` must not open the bar.
-        app.on_key_event(shift_d(), &mut t).unwrap();
+        app.on_key_event(shift_d(), &mut t);
         assert!(app.confirm_dialog.is_some());
-        app.on_key_event(key(KeyCode::Char(':')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char(':')), &mut t);
         assert!(!app.command_mode && !app.list_search_open);
         assert!(app.confirm_dialog.is_some());
-        app.on_key_event(key(KeyCode::Esc), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Esc), &mut t);
 
         // Log view + its search bar: `:` is just text.
         app.state = AppState::Logs {
             id: "c1".into(),
             name: "web".into(),
         };
-        app.on_key_event(key(KeyCode::Char(':')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char(':')), &mut t);
         assert!(!app.command_mode && !app.list_search_open);
-        app.on_key_event(key(KeyCode::Char('/')), &mut t).unwrap();
-        app.on_key_event(key(KeyCode::Char(':')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char('/')), &mut t);
+        app.on_key_event(key(KeyCode::Char(':')), &mut t);
         assert_eq!(app.log_filter, ":");
         assert!(!app.command_mode);
     }
@@ -1614,7 +1637,7 @@ mod tests {
     async fn colon_bar_renders_at_tiny_and_normal_sizes_with_long_text() {
         let mut app = app();
         let mut t = term();
-        app.on_key_event(key(KeyCode::Char(':')), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Char(':')), &mut t);
         type_cmd(&mut app, &mut t, "im");
         for (w, h) in [(20, 5), (80, 24), (1, 1), (3, 3), (10, 4)] {
             let mut small = Terminal::new(TestBackend::new(w, h)).unwrap();
@@ -1624,7 +1647,7 @@ mod tests {
         let mut small = Terminal::new(TestBackend::new(20, 5)).unwrap();
         small.draw(|f| app.render(f)).unwrap();
         // 120-col hotkey bar still lists the new hint.
-        app.on_key_event(key(KeyCode::Esc), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Esc), &mut t);
         let out = screen(&mut app, &mut t);
         assert!(out.contains("command"), "{out}");
     }
@@ -1795,7 +1818,7 @@ mod filter_tests {
         type_str(&mut app, "ab");
         let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
         let mut t = Terminal::new(TestBackend::new(80, 24)).unwrap();
-        app.on_key_event(ctrl_c, &mut t).unwrap();
+        app.on_key_event(ctrl_c, &mut t);
         assert!(!app.running);
         assert_eq!(app.list_filter, "ab");
     }
@@ -1805,7 +1828,7 @@ mod filter_tests {
         let mut app = app();
         let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
         let mut t = Terminal::new(TestBackend::new(80, 24)).unwrap();
-        app.on_key_event(ctrl_c, &mut t).unwrap();
+        app.on_key_event(ctrl_c, &mut t);
         assert!(!app.running);
     }
 
@@ -1818,7 +1841,7 @@ mod filter_tests {
         press(&mut app, KeyCode::Enter);
         let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
         let mut t = Terminal::new(TestBackend::new(80, 24)).unwrap();
-        app.on_key_event(ctrl_c, &mut t).unwrap();
+        app.on_key_event(ctrl_c, &mut t);
         assert!(!app.running);
         assert_eq!(app.list_filter, "ab");
     }

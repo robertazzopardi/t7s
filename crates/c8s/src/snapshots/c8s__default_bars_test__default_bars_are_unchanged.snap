@@ -62,3 +62,6 @@ G bottom
 / search
 Esc back
 q back
+[exec]
+Esc leave shell
+f fullscreen
