@@ -608,7 +608,11 @@ mod tests {
             app.focus_session(id);
             assert_eq!(app.view, View::Agent);
             app.on_tick();
-            assert_eq!(app.view, View::Agent, "already-exited stays inspectable");
+            assert_eq!(
+                app.view,
+                View::Agent,
+                "already-exited stays inspectable"
+            );
         }
 
         #[test]
