@@ -75,7 +75,7 @@ pub const PKG_VERSION: &str = env!("CARGO_PKG_VERSION");
 const WATCH_INTERVAL: Duration = Duration::from_secs(2);
 
 /// In-app `$EDITOR` session shown in the main content panel.
-pub(crate) enum SqlEditor {
+pub enum SqlEditor {
     /// Temp file written; PTY spawn happens on the next run-loop tick.
     Opening { path: PathBuf },
     /// Live editor PTY.
