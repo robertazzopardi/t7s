@@ -23,6 +23,8 @@ history = "H"
 retry = ["r", "enter"]
 top = ["g", "home"]
 bottom = ["G", "end"]
+# `l` is logs/output; keep column-right on w / Right arrow.
+right = ["w", "right"]
 
 [c8s.screens.list]
 hotkeys = [
@@ -41,7 +43,8 @@ hotkeys = [
 hidden = [
   "containers", "images", "volumes", "networks",
   "prev-sibling", "next-sibling",
-  "search", "quit", "back", "down", "up", "top", "bottom", "fullscreen",
+  "search", "quit", "back", "down", "up", "left", "right", "top", "bottom",
+  "first-column", "last-column", "fullscreen",
 ]
 
 [c8s.screens.resources]
@@ -55,7 +58,8 @@ hotkeys = [
 hidden = [
   "containers", "images", "volumes", "networks",
   "prev-sibling", "next-sibling",
-  "search", "quit", "back", "down", "up", "top", "bottom", "fullscreen",
+  "search", "quit", "back", "down", "up", "left", "right", "top", "bottom",
+  "first-column", "last-column", "fullscreen",
 ]
 
 [c8s.screens.views]
@@ -108,7 +112,12 @@ hotkeys = [
   { action = "back", label = "back" },
   { action = "quit", label = "back" },
 ]
+<<<<<<< HEAD
 hidden = ["fullscreen"]
+||||||| parent of ab18e62 (feat(c8s,k9tui): horizontal column navigation for tables)
+=======
+hidden = ["left", "right", "first-column", "last-column"]
+>>>>>>> ab18e62 (feat(c8s,k9tui): horizontal column navigation for tables)
 
 [c8s.screens.describe]
 hotkeys = [

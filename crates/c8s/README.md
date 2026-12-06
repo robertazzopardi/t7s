@@ -26,7 +26,8 @@ cargo install c8s --locked && c8s
 | Key | Action |
 | --- | --- |
 | `1`/`2`/`3`/`4` | Containers / images / volumes / networks |
-| `j`/`k` · `g`/`G` | Move · top/bottom |
+| `j`/`k` · `g`/`G` · `0`/`$` | Move · top/bottom · first/last column |
+| `h`/`w` · arrows | Column left/right |
 | `:` | `:containers` `:images` `:volumes` `:networks` `:q` (Tab completes) |
 | `/` | Filter current list |
 | `s` / `r` / `a` | Start/stop · restart · running-only (containers) |

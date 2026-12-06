@@ -127,11 +127,27 @@ impl TableNavigationHandler {
                     view.state.select(Some(model.items.len() - 1));
                 }
             }
-            // Handled by views that scroll, or not implemented for tables.
-            Nav::FirstColumn
-            | Nav::LastColumn
-            | Nav::PageUp
-            | Nav::PageDown => {}
+            Nav::FirstColumn => {
+                let num_cols =
+                    model.items.first().map_or(0, TableData::num_columns);
+                if num_cols == 0 {
+                    return;
+                }
+                view.state.select_column(Some(0));
+                view.column_offset = 0;
+            }
+            Nav::LastColumn => {
+                let num_cols =
+                    model.items.first().map_or(0, TableData::num_columns);
+                if num_cols == 0 {
+                    return;
+                }
+                let last = num_cols - 1;
+                view.state.select_column(Some(last));
+                view.column_offset = last;
+            }
+            // Handled by views that scroll vertically.
+            Nav::PageUp | Nav::PageDown => {}
         }
     }
 
@@ -153,26 +169,38 @@ mod tests {
     use crate::widgets::table::TableDataState;
 
     #[derive(Debug, Clone)]
-    struct Row(&'static str);
+    struct Row {
+        cells: Vec<&'static str>,
+    }
 
     impl TableData for Row {
         fn title() -> &'static str {
             "rows"
         }
         fn ref_array(&self) -> Vec<String> {
-            vec![self.0.to_string()]
+            self.cells.iter().map(|c| (*c).to_string()).collect()
         }
         fn num_columns(&self) -> usize {
-            1
+            self.cells.len()
         }
         fn cols() -> Vec<&'static str> {
-            vec!["col"]
+            vec!["a", "b", "c", "d"]
         }
     }
 
     fn rows(n: usize) -> Vec<Row> {
         const NAMES: [&str; 3] = ["a", "b", "c"];
-        NAMES.iter().take(n).map(|&name| Row(name)).collect()
+        NAMES
+            .iter()
+            .take(n)
+            .map(|&name| Row { cells: vec![name] })
+            .collect()
+    }
+
+    fn wide_rows() -> Vec<Row> {
+        vec![Row {
+            cells: vec!["a", "b", "c", "d"],
+        }]
     }
 
     #[test]
@@ -237,5 +265,75 @@ mod tests {
             Nav::Bottom,
         );
         assert_eq!(table.view.state.selected(), Some(2));
+    }
+
+    #[test]
+    fn navigate_first_column_selects_column_zero() {
+        let mut table = TableDataState::new(wide_rows());
+        table.view.state.select_column(Some(2));
+        table.view.column_offset = 2;
+        TableNavigationHandler::navigate_table(
+            &table.model,
+            &mut table.view,
+            Nav::FirstColumn,
+        );
+        assert_eq!(table.view.state.selected_column(), Some(0));
+        assert_eq!(table.view.column_offset, 0);
+    }
+
+    #[test]
+    fn navigate_last_column_selects_final_column() {
+        let mut table = TableDataState::new(wide_rows());
+        table.view.state.select_column(Some(0));
+        TableNavigationHandler::navigate_table(
+            &table.model,
+            &mut table.view,
+            Nav::LastColumn,
+        );
+        assert_eq!(table.view.state.selected_column(), Some(3));
+        assert_eq!(table.view.column_offset, 3);
+    }
+
+    #[test]
+    fn navigate_right_reaches_each_column_including_last() {
+        let mut table = TableDataState::new(wide_rows());
+        assert_eq!(table.view.state.selected_column(), None);
+        for expected in 0..4 {
+            TableNavigationHandler::navigate_table(
+                &table.model,
+                &mut table.view,
+                Nav::Right,
+            );
+            assert_eq!(table.view.state.selected_column(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn navigate_left_wraps_from_first_to_last_column() {
+        let mut table = TableDataState::new(wide_rows());
+        table.view.state.select_column(Some(0));
+        TableNavigationHandler::navigate_table(
+            &table.model,
+            &mut table.view,
+            Nav::Left,
+        );
+        assert_eq!(table.view.state.selected_column(), Some(3));
+    }
+
+    #[test]
+    fn navigate_first_and_last_column_noop_when_empty() {
+        let mut table = TableDataState::new(Vec::<Row>::new());
+        TableNavigationHandler::navigate_table(
+            &table.model,
+            &mut table.view,
+            Nav::FirstColumn,
+        );
+        TableNavigationHandler::navigate_table(
+            &table.model,
+            &mut table.view,
+            Nav::LastColumn,
+        );
+        assert_eq!(table.view.state.selected_column(), None);
+        assert_eq!(table.view.column_offset, 0);
     }
 }

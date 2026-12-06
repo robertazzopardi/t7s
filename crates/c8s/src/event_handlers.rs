@@ -642,7 +642,10 @@ mod tests {
     use core::time::Duration;
     use std::time::Instant;
 
-    use k9tui::{theme, theme_source, widgets::table::TableDataState};
+    use k9tui::{
+        theme, theme_source,
+        widgets::table::{TableData, TableDataState},
+    };
     use ratatui::{
         backend::TestBackend, buffer::Cell, style::Color, text::Line,
     };
@@ -891,11 +894,70 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn left_and_right_stay_off_the_list() {
+    async fn left_right_and_column_jumps_move_on_the_list() {
         let mut app = app();
         let mut t = term();
-        app.on_key_event(char_key('h'), &mut t).unwrap();
         assert_eq!(app.containers.view.state.selected_column(), None);
+
+        app.on_key_event(char_key('w'), &mut t).unwrap();
+        assert_eq!(app.containers.view.state.selected_column(), Some(0));
+        app.on_key_event(char_key('w'), &mut t).unwrap();
+        assert_eq!(app.containers.view.state.selected_column(), Some(1));
+
+        app.on_key_event(char_key('$'), &mut t).unwrap();
+        assert_eq!(
+            app.containers.view.state.selected_column(),
+            Some(ContainerRow::cols().len() - 1)
+        );
+        app.on_key_event(char_key('0'), &mut t).unwrap();
+        assert_eq!(app.containers.view.state.selected_column(), Some(0));
+
+        app.on_key_event(char_key('h'), &mut t).unwrap();
+        assert_eq!(
+            app.containers.view.state.selected_column(),
+            Some(ContainerRow::cols().len() - 1)
+        );
+    }
+
+    #[tokio::test]
+    async fn l_still_opens_logs_not_column_right() {
+        let mut app = app();
+        let mut t = term();
+        app.on_key_event(char_key('l'), &mut t).unwrap();
+        assert!(matches!(app.state, AppState::Logs { .. }));
+        assert_eq!(app.containers.view.state.selected_column(), None);
+    }
+
+    #[tokio::test]
+    async fn column_nav_is_live_on_resources_and_processes() {
+        let keymap = app().config.keymap;
+        for screen in ["resources", "processes"] {
+            assert_eq!(
+                keymap.nav(screen, KeyCode::Char('h')),
+                Some(Nav::Left),
+                "{screen}"
+            );
+            assert_eq!(
+                keymap.nav(screen, KeyCode::Char('w')),
+                Some(Nav::Right),
+                "{screen}"
+            );
+            assert_eq!(
+                keymap.nav(screen, KeyCode::Char('0')),
+                Some(Nav::FirstColumn),
+                "{screen}"
+            );
+            assert_eq!(
+                keymap.nav(screen, KeyCode::Char('$')),
+                Some(Nav::LastColumn),
+                "{screen}"
+            );
+        }
+        assert_eq!(
+            keymap.nav("list", KeyCode::Char('l')),
+            None,
+            "l stays logs on containers"
+        );
     }
 
     #[tokio::test]
