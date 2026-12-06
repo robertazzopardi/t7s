@@ -138,6 +138,8 @@ pub struct App<'a> {
     pub(crate) latest_connect_key: Option<String>,
     /// In-progress `:table conn.db.schema.table` jump; any key cancels it.
     pub(crate) pending_nav: Option<PendingNav>,
+    /// Table to open after a startup session restore connect finishes.
+    pub(crate) pending_restore_table: Option<(String, String)>,
     /// `W`: session-wide column layout (Fit / Content) for every data table.
     pub(crate) column_width_mode: ColumnWidthMode,
     /// Hide the top bar so main content uses the full height.
@@ -179,6 +181,7 @@ impl Default for App<'_> {
             bg_rx,
             latest_connect_key: None,
             pending_nav: None,
+            pending_restore_table: None,
             column_width_mode: ColumnWidthMode::Fit,
             fullscreen: false,
         }
@@ -195,6 +198,8 @@ impl TuiApp for App<'_> {
         app.config = config;
         if let Some(name) = args {
             app.connect_to_named_connection(&name);
+        } else {
+            app.maybe_restore_session();
         }
         Ok(app)
     }
@@ -261,6 +266,24 @@ impl App<'_> {
         self.build_info = build_info()?;
 
         Ok(self)
+    }
+
+    /// Reconnect the last connection and open its most recent table, if
+    /// `restore_session` is on and this is not a `D7S_DEMO` run. Failures
+    /// surface as status messages; they never abort startup.
+    pub(crate) fn maybe_restore_session(&mut self) {
+        if !self.config.restore_session || var("D7S_DEMO").is_ok() {
+            return;
+        }
+        let Some(name) = PreferencesService::last_connection() else {
+            return;
+        };
+        if let Some(pair) =
+            self.database_explorer.recent_tables.first().cloned()
+        {
+            self.pending_restore_table = Some(pair);
+        }
+        self.connect_to_named_connection(&name);
     }
 
     /// Run the application's main loop.
@@ -472,12 +495,18 @@ impl App<'_> {
                             password_modal.close();
                         }
                     }
+                    if let Some((schema, table)) =
+                        self.pending_restore_table.take()
+                    {
+                        self.load_table_data(&schema, &table);
+                    }
                 }
                 BgEvent::ConnectFailed { key, message } => {
                     self.in_flight.end(&key);
                     if !self.is_latest_connect(&key) {
                         continue;
                     }
+                    self.pending_restore_table = None;
                     self.set_status(message);
                     if let Some(modal_conn) =
                         self.modal_manager.password_connection().cloned()
@@ -1663,6 +1692,49 @@ mod tests {
         drain_bg_work(&mut app).await;
         assert_eq!(status(&app), Some(ConnectionStatus::Up));
         let _ = remove_file(&present.path);
+    }
+
+    #[test]
+    fn maybe_restore_session_skips_when_disabled() {
+        let mut app = App::default();
+        app.config.restore_session = false;
+        app.database_explorer.recent_tables =
+            vec![("sqlite_schema".into(), "t".into())];
+        app.maybe_restore_session();
+        assert!(app.pending_restore_table.is_none());
+        assert_eq!(app.state, AppState::ConnectionList);
+    }
+
+    #[tokio::test]
+    async fn restore_session_opens_recent_table_after_connect() {
+        let sqlite = temp_sqlite("restore-session");
+        RusqliteConnection::open(&sqlite.path)
+            .unwrap()
+            .execute_batch("CREATE TABLE t(a); INSERT INTO t VALUES (1);")
+            .unwrap();
+        let mut app = App::default();
+        app.database_explorer.connections =
+            FilteredData::new(vec![sqlite_conn("restore", &sqlite.path)]);
+        app.database_explorer.recent_tables =
+            vec![("sqlite_schema".into(), "t".into())];
+        app.pending_restore_table = Some(("sqlite_schema".into(), "t".into()));
+        app.connect_to_named_connection("restore");
+        drain_bg_work(&mut app).await;
+        assert_eq!(app.state, AppState::DatabaseConnected);
+        assert!(
+            matches!(
+                &app.database_explorer.state,
+                DatabaseExplorerState::TableData(s, t)
+                    if s == "sqlite_schema" && t == "t"
+            ),
+            "expected TableData(sqlite_schema, t), got {:?}",
+            app.database_explorer.state
+        );
+        assert_eq!(
+            app.database_explorer.recent_tables,
+            vec![("sqlite_schema".into(), "t".into())]
+        );
+        let _ = remove_file(&sqlite.path);
     }
 
     fn esc() -> KeyEvent {
