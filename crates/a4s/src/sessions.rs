@@ -178,10 +178,10 @@ impl App {
         let code = s.status.exit_code();
         self.view = View::Sessions;
         self.refresh_table();
-        self.status_line.set_message(match code {
-            Some(c) => format!("{name} exited ({c})"),
-            None => format!("{name} exited"),
-        });
+        self.status_line.set_message(code.map_or_else(
+            || format!("{name} exited"),
+            |c| format!("{name} exited ({c})"),
+        ));
     }
 
     fn ring_bell(&mut self) {
