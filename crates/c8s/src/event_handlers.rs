@@ -899,9 +899,9 @@ mod tests {
         let mut t = term();
         assert_eq!(app.containers.view.state.selected_column(), None);
 
-        app.on_key_event(char_key('w'), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Right), &mut t).unwrap();
         assert_eq!(app.containers.view.state.selected_column(), Some(0));
-        app.on_key_event(char_key('w'), &mut t).unwrap();
+        app.on_key_event(key(KeyCode::Right), &mut t).unwrap();
         assert_eq!(app.containers.view.state.selected_column(), Some(1));
 
         app.on_key_event(char_key('$'), &mut t).unwrap();
@@ -938,9 +938,14 @@ mod tests {
                 "{screen}"
             );
             assert_eq!(
-                keymap.nav(screen, KeyCode::Char('w')),
+                keymap.nav(screen, KeyCode::Right),
                 Some(Nav::Right),
                 "{screen}"
+            );
+            assert_eq!(
+                keymap.nav(screen, KeyCode::Char('w')),
+                None,
+                "{screen}: w is not column-right"
             );
             assert_eq!(
                 keymap.nav(screen, KeyCode::Char('0')),

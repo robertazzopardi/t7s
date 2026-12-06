@@ -23,8 +23,9 @@ history = "H"
 retry = ["r", "enter"]
 top = ["g", "home"]
 bottom = ["G", "end"]
-# `l` is logs/output; keep column-right on w / Right arrow.
-right = ["w", "right"]
+# `l` is logs/output (and process output). Don't steal it for column-right —
+# Left/Right arrows (and `h`) scroll to columns pushed off by wide cells.
+right = "right"
 
 [c8s.screens.list]
 hotkeys = [
