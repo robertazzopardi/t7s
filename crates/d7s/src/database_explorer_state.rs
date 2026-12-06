@@ -89,17 +89,17 @@ impl DatabaseExplorer {
         let _ = PreferencesService::save_recent_tables(&self.recent_tables);
     }
 
-    /// Pick the next/prev recent table for `[`/`]`, keeping cycle order stable.
+    /// Next/prev recent table for `[`/`]`.
     ///
-    /// When already viewing a recent table, rotates the MRU so repeated sibling
-    /// keys walk the ring instead of bouncing between the top two. When not on
-    /// a recent table, returns the first (`next`) or last (`prev`) entry.
+    /// Rotates the MRU so a later `record_recent_table_open` does not bounce
+    /// between the top two. Off a recent table: first (`next`) or last (`prev`).
     #[must_use]
     pub fn take_recent_sibling(
         &mut self,
         next: bool,
     ) -> Option<(String, String)> {
-        if self.recent_tables.is_empty() {
+        let n = self.recent_tables.len();
+        if n == 0 {
             return None;
         }
         let on_recent = match &self.state {
@@ -116,21 +116,17 @@ impl DatabaseExplorer {
         };
         match on_recent {
             None => {
-                let i = if next {
-                    0
-                } else {
-                    self.recent_tables.len() - 1
-                };
+                let i = if next { 0 } else { n - 1 };
                 self.recent_tables.get(i).cloned()
             }
             Some(i) => {
+                // Current → front, then step so the target is front before open.
                 self.recent_tables.rotate_left(i);
-                if self.recent_tables.len() > 1 {
+                if n > 1 {
                     if next {
-                        let first = self.recent_tables.remove(0);
-                        self.recent_tables.push(first);
-                    } else if let Some(last) = self.recent_tables.pop() {
-                        self.recent_tables.insert(0, last);
+                        self.recent_tables.rotate_left(1);
+                    } else {
+                        self.recent_tables.rotate_right(1);
                     }
                     let _ = PreferencesService::save_recent_tables(
                         &self.recent_tables,

@@ -101,7 +101,7 @@ impl App {
     fn on_key_agent(&mut self, key: KeyEvent) {
         if key.kind == KeyEventKind::Press {
             self.scroll_focused(|_| 0);
-            // Agent screen is typing=true, so sibling bindings live on sessions.
+            // Agent is typing=true, so `[`/`]` are defined on the sessions map.
             match self.config.keymap.action("sessions", plain(key)) {
                 "prev-sibling" => {
                     self.focus_sibling(false);

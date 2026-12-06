@@ -540,9 +540,9 @@ impl App<'_> {
 
     /// Load table data for a table (first page of a paged / virtual table).
     pub fn load_table_data(&mut self, schema_name: &str, table_name: &str) {
-        // When switching from another view/table, set TableData now so the
-        // async apply still matches (`should_apply_table_page`). Leave Tables /
-        // Columns / same-table alone so stale-connection drops keep prior state.
+        // Cross-table/view opens must set TableData before the async apply
+        // (`should_apply_table_page`). Same Tables/Columns/table path stays put
+        // so a stale-connection drop can keep prior state.
         let already_on_path = match &self.database_explorer.state {
             DatabaseExplorerState::Tables(s) => s == schema_name,
             DatabaseExplorerState::Columns(s, t)
@@ -571,7 +571,7 @@ impl App<'_> {
         );
     }
 
-    /// Open the previous/next recent table via the normal load path.
+    /// Open prev/next recent table through the normal load path.
     pub fn open_recent_sibling(&mut self, next: bool) {
         let Some((schema, table)) =
             self.database_explorer.take_recent_sibling(next)
