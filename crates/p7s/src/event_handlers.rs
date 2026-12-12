@@ -364,9 +364,12 @@ mod tests {
     }
 
     #[test]
-    fn search_ignores_millicore_suffix_in_absolute_mode() {
+    fn search_skips_metric_columns() {
         let mut app = app();
         let total = app.processes.model.items.len();
+        app.filter = "%".to_string();
+        app.rebuild_view();
+        assert!(app.processes.model.items.is_empty(), "`%` matched metrics");
         app.on_key_event(key(KeyCode::Char('u')));
         app.filter = "m".to_string();
         app.rebuild_view();

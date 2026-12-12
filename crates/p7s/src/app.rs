@@ -211,18 +211,14 @@ impl App {
     /// Re-filter and re-sort. The highlight keeps its row number, moving only
     /// when the list shrinks past it, unless a process is being followed.
     pub(crate) fn rebuild_view(&mut self) {
-        // TableData::ref_array reads ProcessRow.display; stamp before filter so
-        // `/` search matches the COMMAND text the user currently sees.
-        let mode = self.command_display;
+        // TableData::ref_array reads the row's display flags; stamp before
+        // filter so `/` search matches the text the user currently sees.
+        let (mode, absolute) = (self.command_display, self.absolute_stats);
         for row in &mut self.all {
             row.display = mode;
+            row.absolute = absolute;
         }
-        // Units are stamped after filtering so `/m` does not match every
-        // millicore cell (`0m`).
         let mut rows = filter_rows(&self.all, &self.filter);
-        for row in &mut rows {
-            row.absolute = self.absolute_stats;
-        }
         sort_rows(&mut rows, self.sort_key, self.sort_desc);
         // Widths only grow, so columns do not shift between polls.
         let lens = constraint_len_calculator(&rows);

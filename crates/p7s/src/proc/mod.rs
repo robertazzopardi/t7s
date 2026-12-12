@@ -148,7 +148,7 @@ pub fn format_uptime(secs: u64) -> String {
     }
 }
 
-/// Percent value with one decimal, as shown in the CPU/MEM columns.
+/// Percent value with one decimal and a `%` suffix (`12.3%`).
 #[must_use]
 pub fn format_percent(value: f32) -> String {
     format!("{value:.1}%")
@@ -217,13 +217,13 @@ impl SystemInfo {
             let cores = self.cpu_usage / 100.0 * self.cpu_count as f32;
             format!("{cores:.1} / {} cores", self.cpu_count)
         } else {
-            format!("{:.1}%", self.cpu_usage)
+            format_percent(self.cpu_usage)
         };
         let usage = |used, total| {
             if absolute {
                 format!("{} / {}", format_size(used), format_size(total))
             } else {
-                format!("{:.1}%", monitor::percent_of(used, total))
+                format_percent(monitor::percent_of(used, total))
             }
         };
         format!(
@@ -290,6 +290,8 @@ const COLUMNS: [&str; 8] = [
     "PID", "PPID", "USER", "CPU", "MEM", "STAT", "TIME", "COMMAND",
 ];
 const COMMAND_COL: usize = 7;
+/// CPU, MEM and TIME: live metrics that `/` search skips.
+const METRIC_COLS: [usize; 3] = [3, 4, 6];
 
 impl TableData for ProcessRow {
     fn title() -> &'static str {
@@ -297,20 +299,17 @@ impl TableData for ProcessRow {
     }
 
     fn ref_array(&self) -> Vec<String> {
+        let (cpu, mem) = if self.absolute {
+            (format_millicores(self.cpu), format_size(self.rss))
+        } else {
+            (format_percent(self.cpu), format_percent(self.mem))
+        };
         vec![
             self.pid.to_string(),
             self.ppid.map_or_else(String::new, |p| p.to_string()),
             self.user.clone(),
-            if self.absolute {
-                format_millicores(self.cpu)
-            } else {
-                format_percent(self.cpu)
-            },
-            if self.absolute {
-                format_size(self.rss)
-            } else {
-                format_percent(self.mem)
-            },
+            cpu,
+            mem,
             self.state.to_string(),
             format_cpu_time(self.cpu_time_ms),
             self.command(),
@@ -327,6 +326,10 @@ impl TableData for ProcessRow {
 
     fn fill_column() -> Option<usize> {
         Some(COMMAND_COL)
+    }
+
+    fn searchable(&self, column: usize) -> bool {
+        !METRIC_COLS.contains(&column)
     }
 }
 
