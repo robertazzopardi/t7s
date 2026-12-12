@@ -28,6 +28,8 @@ System process viewer: live process list (CPU/memory), sort, filter, describe, s
 
 Agent multiplexer: run CLI coding agents side by side in PTY sessions. [README](crates/a4s/README.md).
 
+![a4s — sessions list, create shells, agent view](crates/a4s/demo.gif)
+
 ### [k9tui](crates/k9tui)
 
 Shared UI crate (theme, tables, modals, top bar, hotkeys). [README](crates/k9tui/README.md).
