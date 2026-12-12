@@ -45,7 +45,7 @@ Prebuilt binaries are on [GitHub Releases](https://github.com/robertazzopardi/t7
 
 ## Nix
 
-The flake provides a dev shell (the pinned toolchain plus the tools `just` uses) and packages for both apps.
+The flake provides a dev shell (the pinned toolchain plus the tools `just` uses) and packages for all four apps.
 
 ```sh
 nix develop       # rustc, cargo, just, clippy, rustfmt, rust-analyzer
@@ -56,6 +56,8 @@ nix build .#c8s   # build c8s
 nix build .#p7s   # build p7s
 nix build .#a4s   # build a4s
 nix run .#d7s     # run d7s
+nix flake check   # build every package
+nix fmt           # format the nix files (nixfmt)
 ```
 
 `direnv allow` activates the shell automatically (see `.envrc`).
