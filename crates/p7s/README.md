@@ -10,9 +10,9 @@ just p7s-demo   # vhs + `p7s --demo` (canned data, nothing real is read)
 
 ## Features
 
-Live process list (PID, PPID, user, CPU%, MEM%, RSS, state, CPU time, command) polled with [`sysinfo`](https://crates.io/crates/sysinfo) on Linux, macOS and Windows; `/` search; sort by CPU/memory/PID/name; COMMAND column defaults to the short process name (`C` toggles full cmdline); per-process describe; system summary (`i`); signal picker with confirmation (`K`). Keyboard-first, table-first, k9s-style.
+Live process list (PID, PPID, user, CPU, MEM, state, CPU time, command) polled with [`sysinfo`](https://crates.io/crates/sysinfo) on Linux, macOS and Windows; `/` search; sort by CPU/memory/PID/name; COMMAND column defaults to the short process name (`C` toggles full cmdline); per-process describe; system summary (`i`); signal picker with confirmation (`K`). Keyboard-first, table-first, k9s-style.
 
-CPU% is per core and can exceed 100% for multi-threaded processes, exactly like `top`.
+CPU% is per core and can exceed 100% for multi-threaded processes, exactly like `top`. Press `u` to show CPU in millicores (`1000m` = one core) and MEM as resident size instead of percentages.
 
 ## Usage
 
@@ -32,7 +32,7 @@ p7s --demo   # canned data, no real processes are read
 | `:` | `:cpu` `:mem` `:pid` `:name` `:info` `:q` (Tab completes) |
 | `d` / Enter | Describe the selected process |
 | `i` | System summary |
-| `u` | Switch top-bar stats between percentages and actual values |
+| `u` | Switch top-bar stats and CPU/MEM columns between percentages and actual values |
 | `f` | Fullscreen (hide top bar) |
 | `F` | Follow the selected process (`F` or moving the highlight stops) |
 | `C` | Toggle COMMAND column between short name and full cmdline |

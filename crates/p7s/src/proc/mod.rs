@@ -92,6 +92,9 @@ pub struct ProcessRow {
     pub start_time: u64,
     /// How [`Self::command`] chooses between name and cmdline.
     pub display: CommandDisplay,
+    /// CPU/MEM columns show actual values (millicores, resident size)
+    /// instead of percentages.
+    pub absolute: bool,
 }
 
 impl ProcessRow {
@@ -145,10 +148,17 @@ pub fn format_uptime(secs: u64) -> String {
     }
 }
 
-/// Percent value with one decimal, as shown in the CPU/MEM columns.
+/// Percent value with one decimal and a `%` suffix (`12.3%`).
 #[must_use]
 pub fn format_percent(value: f32) -> String {
-    format!("{value:.1}")
+    format!("{value:.1}%")
+}
+
+/// CPU usage (percent of one core) as millicores, k9s-style (`250m`).
+#[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub fn format_millicores(cpu_percent: f32) -> String {
+    format!("{}m", (cpu_percent.max(0.0) * 10.0).round() as u64)
 }
 
 /// System-wide totals for the `i` panel.
@@ -207,13 +217,13 @@ impl SystemInfo {
             let cores = self.cpu_usage / 100.0 * self.cpu_count as f32;
             format!("{cores:.1} / {} cores", self.cpu_count)
         } else {
-            format!("{:.1}%", self.cpu_usage)
+            format_percent(self.cpu_usage)
         };
         let usage = |used, total| {
             if absolute {
                 format!("{} / {}", format_size(used), format_size(total))
             } else {
-                format!("{:.1}%", monitor::percent_of(used, total))
+                format_percent(monitor::percent_of(used, total))
             }
         };
         format!(
@@ -274,10 +284,14 @@ pub fn sort_rows(rows: &mut [ProcessRow], key: SortKey, descending: bool) {
     });
 }
 
-const COLUMNS: [&str; 9] = [
-    "PID", "PPID", "USER", "CPU%", "MEM%", "RSS", "STAT", "TIME", "COMMAND",
+/// MEM toggles (`u`) between percent of RAM and resident size, so there is no
+/// separate RSS column.
+const COLUMNS: [&str; 8] = [
+    "PID", "PPID", "USER", "CPU", "MEM", "STAT", "TIME", "COMMAND",
 ];
-const COMMAND_COL: usize = 8;
+const COMMAND_COL: usize = 7;
+/// CPU, MEM and TIME: live metrics that `/` search skips.
+const METRIC_COLS: [usize; 3] = [3, 4, 6];
 
 impl TableData for ProcessRow {
     fn title() -> &'static str {
@@ -285,13 +299,17 @@ impl TableData for ProcessRow {
     }
 
     fn ref_array(&self) -> Vec<String> {
+        let (cpu, mem) = if self.absolute {
+            (format_millicores(self.cpu), format_size(self.rss))
+        } else {
+            (format_percent(self.cpu), format_percent(self.mem))
+        };
         vec![
             self.pid.to_string(),
             self.ppid.map_or_else(String::new, |p| p.to_string()),
             self.user.clone(),
-            format_percent(self.cpu),
-            format_percent(self.mem),
-            format_size(self.rss),
+            cpu,
+            mem,
             self.state.to_string(),
             format_cpu_time(self.cpu_time_ms),
             self.command(),
@@ -308,6 +326,10 @@ impl TableData for ProcessRow {
 
     fn fill_column() -> Option<usize> {
         Some(COMMAND_COL)
+    }
+
+    fn searchable(&self, column: usize) -> bool {
+        !METRIC_COLS.contains(&column)
     }
 }
 
@@ -437,18 +459,18 @@ mod tests {
             cmdline: "nginx -g daemon off;".into(),
             start_time: 5,
             display: CommandDisplay::Name,
+            absolute: false,
         };
         assert_eq!(ProcessRow::cols(), COLUMNS.to_vec());
-        assert_eq!(r.num_columns(), 9);
+        assert_eq!(r.num_columns(), 8);
         assert_eq!(
             r.ref_array(),
             vec![
                 "42".to_string(),
                 "1".to_string(),
                 "root".to_string(),
-                "12.3".to_string(),
-                "1.5".to_string(),
-                "1.5K".to_string(),
+                "12.3%".to_string(),
+                "1.5%".to_string(),
                 "R".to_string(),
                 "1:05".to_string(),
                 "nginx".to_string(),
@@ -461,6 +483,21 @@ mod tests {
             Some("nginx -g daemon off;")
         );
         assert_eq!(ProcessRow::fill_column(), Some(COMMAND_COL));
+    }
+
+    #[test]
+    fn absolute_rows_show_millicores_and_resident_size() {
+        let r = ProcessRow {
+            cpu: 12.34,
+            mem: 1.5,
+            rss: 3 * 1024 * 1024,
+            absolute: true,
+            ..ProcessRow::default()
+        };
+        let cells = r.ref_array();
+        assert_eq!(cells.get(3).map(String::as_str), Some("123m"));
+        assert_eq!(cells.get(4).map(String::as_str), Some("3.0M"));
+        assert_eq!(format_millicores(250.0), "2500m");
     }
 
     #[test]
