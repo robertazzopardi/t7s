@@ -284,10 +284,12 @@ pub fn sort_rows(rows: &mut [ProcessRow], key: SortKey, descending: bool) {
     });
 }
 
-const COLUMNS: [&str; 9] = [
-    "PID", "PPID", "USER", "CPU", "MEM", "RSS", "STAT", "TIME", "COMMAND",
+/// MEM toggles (`u`) between percent of RAM and resident size, so there is no
+/// separate RSS column.
+const COLUMNS: [&str; 8] = [
+    "PID", "PPID", "USER", "CPU", "MEM", "STAT", "TIME", "COMMAND",
 ];
-const COMMAND_COL: usize = 8;
+const COMMAND_COL: usize = 7;
 
 impl TableData for ProcessRow {
     fn title() -> &'static str {
@@ -309,7 +311,6 @@ impl TableData for ProcessRow {
             } else {
                 format_percent(self.mem)
             },
-            format_size(self.rss),
             self.state.to_string(),
             format_cpu_time(self.cpu_time_ms),
             self.command(),
@@ -458,7 +459,7 @@ mod tests {
             absolute: false,
         };
         assert_eq!(ProcessRow::cols(), COLUMNS.to_vec());
-        assert_eq!(r.num_columns(), 9);
+        assert_eq!(r.num_columns(), 8);
         assert_eq!(
             r.ref_array(),
             vec![
@@ -467,7 +468,6 @@ mod tests {
                 "root".to_string(),
                 "12.3%".to_string(),
                 "1.5%".to_string(),
-                "1.5K".to_string(),
                 "R".to_string(),
                 "1:05".to_string(),
                 "nginx".to_string(),
