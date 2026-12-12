@@ -213,12 +213,16 @@ impl App {
     pub(crate) fn rebuild_view(&mut self) {
         // TableData::ref_array reads ProcessRow.display; stamp before filter so
         // `/` search matches the COMMAND text the user currently sees.
-        let (mode, absolute) = (self.command_display, self.absolute_stats);
+        let mode = self.command_display;
         for row in &mut self.all {
             row.display = mode;
-            row.absolute = absolute;
         }
+        // Units are stamped after filtering so `/m` does not match every
+        // millicore cell (`0m`).
         let mut rows = filter_rows(&self.all, &self.filter);
+        for row in &mut rows {
+            row.absolute = self.absolute_stats;
+        }
         sort_rows(&mut rows, self.sort_key, self.sort_desc);
         // Widths only grow, so columns do not shift between polls.
         let lens = constraint_len_calculator(&rows);
@@ -289,6 +293,8 @@ impl App {
     /// percentages and actual values.
     pub(crate) fn toggle_stat_units(&mut self) {
         self.absolute_stats = !self.absolute_stats;
+        // CPU/MEM text changes shape; drop grow-only widths from the old mode.
+        self.processes.model.longest_item_lens.clear();
         self.rebuild_view();
         self.set_status(if self.absolute_stats {
             "Stats: actual values"

@@ -364,6 +364,18 @@ mod tests {
     }
 
     #[test]
+    fn search_ignores_millicore_suffix_in_absolute_mode() {
+        let mut app = app();
+        let total = app.processes.model.items.len();
+        app.on_key_event(key(KeyCode::Char('u')));
+        app.filter = "m".to_string();
+        app.rebuild_view();
+        let shown = app.processes.model.items.len();
+        assert!(shown < total, "`m` matched every row: {shown}/{total}");
+        assert!(app.processes.model.items.iter().all(|r| r.absolute));
+    }
+
+    #[test]
     fn c_toggles_command_column_between_name_and_cmdline() {
         let mut app = app();
         let named = screen(&mut app);

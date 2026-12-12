@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Added
 - COMMAND column defaults to the short process name; `C` toggles full cmdline.
 - `[p7s] command-display = "name" | "cmdline"` in `~/.config/t7s/config.toml`.
+- `u` also switches the CPU/MEM columns: millicores and resident size instead of percentages.
+
+### Changed
+- Removed the RSS column; MEM shows resident size in actual-values mode (`u`).
 
 ## [0.1.0] - 2026-10-24
 
