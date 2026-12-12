@@ -1,9 +1,11 @@
-use core::fmt::{self, Display, Formatter};
+use core::fmt::{self, Debug, Display, Formatter};
+
+use k9tui::pty::Pty;
 
 use crate::docker::client::DaemonHealth;
 
 /// Top-level application state.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Default)]
 pub enum AppState {
     /// Still trying to reach the Docker daemon.
     #[default]
@@ -21,7 +23,90 @@ pub enum AppState {
     Processes { id: String, name: String },
     /// Full-screen `docker inspect`-style details for one container.
     Describe { name: String, text: String },
+    /// In-app `docker exec` shell in the main content panel.
+    Exec { name: String, pty: Pty },
 }
+
+impl Debug for AppState {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Connecting => f.write_str("Connecting"),
+            Self::ConnectError(m) => {
+                f.debug_tuple("ConnectError").field(m).finish()
+            }
+            Self::List => f.write_str("List"),
+            Self::Logs { id, name } => f
+                .debug_struct("Logs")
+                .field("id", id)
+                .field("name", name)
+                .finish(),
+            Self::Info(h) => f.debug_tuple("Info").field(h).finish(),
+            Self::Processes { id, name } => f
+                .debug_struct("Processes")
+                .field("id", id)
+                .field("name", name)
+                .finish(),
+            Self::Describe { name, text } => f
+                .debug_struct("Describe")
+                .field("name", name)
+                .field("text", text)
+                .finish(),
+            Self::Exec { name, .. } => f
+                .debug_struct("Exec")
+                .field("name", name)
+                .field("pty", &"<pty>")
+                .finish(),
+        }
+    }
+}
+
+impl PartialEq for AppState {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Connecting, Self::Connecting) | (Self::List, Self::List) => {
+                true
+            }
+            (Self::ConnectError(a), Self::ConnectError(b))
+            | (Self::Exec { name: a, .. }, Self::Exec { name: b, .. }) => {
+                a == b
+            }
+            (Self::Info(a), Self::Info(b)) => a == b,
+            (
+                Self::Logs {
+                    id: a_id,
+                    name: a_name,
+                },
+                Self::Logs {
+                    id: b_id,
+                    name: b_name,
+                },
+            )
+            | (
+                Self::Processes {
+                    id: a_id,
+                    name: a_name,
+                },
+                Self::Processes {
+                    id: b_id,
+                    name: b_name,
+                },
+            ) => a_id == b_id && a_name == b_name,
+            (
+                Self::Describe {
+                    name: a_name,
+                    text: a_text,
+                },
+                Self::Describe {
+                    name: b_name,
+                    text: b_text,
+                },
+            ) => a_name == b_name && a_text == b_text,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for AppState {}
 
 /// Which resource-type table the list view is currently showing.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
