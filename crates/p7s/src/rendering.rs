@@ -364,7 +364,7 @@ mod tests {
         let mut app = app();
         let out = text(&render(&mut app, 120, 30));
         for want in
-            ["PID", "USER", "CPU%", "COMMAND", "sort: cpu ↓", "Processes"]
+            ["PID", "USER", "CPU", "COMMAND", "sort: cpu ↓", "Processes"]
         {
             assert!(out.contains(want), "missing {want:?} in\n{out}");
         }

@@ -203,6 +203,7 @@ fn process_row(m: &Monitor, p: &Process, total_mem: u64) -> ProcessRow {
         cmdline: cmdline(p),
         start_time: p.start_time(),
         display: CommandDisplay::default(),
+        absolute: false,
     }
 }
 
@@ -466,6 +467,7 @@ fn demo_row(
         cmdline: cmd.to_string(),
         start_time: 1_700_000_000,
         display: CommandDisplay::default(),
+        absolute: false,
     }
 }
 
