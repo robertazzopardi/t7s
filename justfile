@@ -79,13 +79,16 @@ p7s-demo:
     cd crates/p7s && vhs demo.tape
 
 # a4s demo uses real shell PTYs with isolated HOME/XDG_STATE_HOME.
-# Workdir is /tmp/a4s-demo-work so a4s does not adopt this git repo.
+# Workdir is /tmp/a4s so a4s does not adopt this git repo.
 a4s-demo:
     #!/usr/bin/env bash
     set -euo pipefail
-    rm -rf crates/a4s/.demo-home /tmp/a4s-demo-work
-    mkdir -p crates/a4s/.demo-home/state /tmp/a4s-demo-work
+    rm -rf crates/a4s/.demo-home /tmp/a4s
+    mkdir -p crates/a4s/.demo-home/state /tmp/a4s
     cargo build --release --locked -p a4s
+    # Inherit no NO_COLOR into vhs → a4s (selection bar needs colour).
+    unset NO_COLOR
+    export FORCE_COLOR=1 CLICOLOR_FORCE=1
     cd crates/a4s && vhs demo.tape
 
 docker-up:

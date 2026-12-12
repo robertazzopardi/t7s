@@ -1,6 +1,7 @@
 # a4s README demo — real shell PTYs, isolated HOME/XDG_STATE_HOME.
 # Prereq: just a4s-demo (builds release + wipes .demo-home)
 # Create auto-opens the agent view; Ctrl+] is BACK (same chord a4s binds).
+# Table-heavy: linger on Sessions so VHS keeps the cyan selection bar in the palette.
 
 Output demo.gif
 
@@ -23,56 +24,61 @@ Enter
 Sleep 2s
 Show
 
-# new session → frontend shell (Left wraps claude → shell)
-Type "c"
-Sleep 600ms
-Type "frontend"
-Sleep 400ms
-Tab
-Sleep 300ms
-Left
-Sleep 500ms
-Enter
+# empty sessions list (house style linger, like c8s/p7s)
 Sleep 1.5s
 
-# agent view: short command, then back to sessions
+# new session → frontend shell (Left wraps claude → shell)
+Type "c"
+Sleep 500ms
+Type "frontend"
+Sleep 300ms
+Tab
+Sleep 200ms
+Left
+Sleep 400ms
+Enter
+Sleep 500ms
+
+# brief echo in agent, then back to list
 Type "echo hello from frontend"
 Enter
-Sleep 1.5s
+Sleep 500ms
 Ctrl+]
-Sleep 1s
+
+# show selection bar with 1 row before second create
+Sleep 1.5s
 
 # second session → backend shell
 Type "c"
-Sleep 600ms
-Type "backend"
-Sleep 400ms
-Tab
-Sleep 300ms
-Left
 Sleep 500ms
+Type "backend"
+Sleep 300ms
+Tab
+Sleep 200ms
+Left
+Sleep 400ms
 Enter
-Sleep 1.5s
+Sleep 500ms
 
 Type "echo hello from backend"
 Enter
-Sleep 1.5s
+Sleep 500ms
 Ctrl+]
-Sleep 1.5s
 
-# open frontend from the list, then back
-Enter
-Sleep 1.5s
-Ctrl+]
+# linger on Sessions [2] so cyan selection dominates the GIF palette
+Sleep 4.5s
+Down
+Sleep 1.2s
+Up
+Sleep 1.2s
+Down
 Sleep 800ms
 
-# open backend
-Down
-Sleep 400ms
+# brief open, back, quit
 Enter
-Sleep 1.5s
+Sleep 600ms
 Ctrl+]
-Sleep 1s
+Sleep 800ms
 
 Type "q"
 Sleep 800ms
