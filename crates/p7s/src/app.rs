@@ -80,7 +80,8 @@ pub struct App {
     pub(crate) describe_scroll: usize,
     /// Height of the last-rendered describe viewport, used to clamp scrolling.
     pub(crate) describe_viewport_height: usize,
-    /// Top-bar stats show sizes and core counts instead of percentages.
+    /// Top-bar stats and CPU/MEM columns show actual values instead of
+    /// percentages.
     pub(crate) absolute_stats: bool,
     /// COMMAND column: short name vs full cmdline.
     pub(crate) command_display: CommandDisplay,
@@ -210,11 +211,12 @@ impl App {
     /// Re-filter and re-sort. The highlight keeps its row number, moving only
     /// when the list shrinks past it, unless a process is being followed.
     pub(crate) fn rebuild_view(&mut self) {
-        // TableData::ref_array reads ProcessRow.display; stamp before filter so
-        // `/` search matches the COMMAND text the user currently sees.
-        let mode = self.command_display;
+        // TableData::ref_array reads the row's display flags; stamp before
+        // filter so `/` search matches the text the user currently sees.
+        let (mode, absolute) = (self.command_display, self.absolute_stats);
         for row in &mut self.all {
             row.display = mode;
+            row.absolute = absolute;
         }
         let mut rows = filter_rows(&self.all, &self.filter);
         sort_rows(&mut rows, self.sort_key, self.sort_desc);
@@ -283,9 +285,13 @@ impl App {
         ));
     }
 
-    /// `u`: switch the top-bar stats between percentages and actual values.
+    /// `u`: switch the top-bar stats and the CPU/MEM columns between
+    /// percentages and actual values.
     pub(crate) fn toggle_stat_units(&mut self) {
         self.absolute_stats = !self.absolute_stats;
+        // CPU/MEM text changes shape; drop grow-only widths from the old mode.
+        self.processes.model.longest_item_lens.clear();
+        self.rebuild_view();
         self.set_status(if self.absolute_stats {
             "Stats: actual values"
         } else {

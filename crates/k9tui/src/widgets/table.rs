@@ -35,6 +35,11 @@ pub trait TableData {
         false
     }
 
+    /// Whether `/` filtering looks at this column (e.g. skip numeric metrics).
+    fn searchable(&self, _column: usize) -> bool {
+        true
+    }
+
     /// Optional per-cell styling (e.g. environment badge, help keys).
     fn cell_style(&self, _column: usize) -> Option<Style> {
         None
@@ -178,14 +183,10 @@ pub fn filter_rows<T: TableData + Clone>(rows: &[T], query: &str) -> Vec<T> {
     let query_lower = query.to_lowercase();
     rows.iter()
         .filter(|item| {
-            // Check if any column contains the query
-            for col_idx in 0..item.num_columns() {
-                let col_value = item.col(col_idx);
-                if col_value.to_lowercase().contains(&query_lower) {
-                    return true;
-                }
-            }
-            false
+            item.ref_array().iter().enumerate().any(|(col, value)| {
+                item.searchable(col)
+                    && value.to_lowercase().contains(&query_lower)
+            })
         })
         .cloned()
         .collect()

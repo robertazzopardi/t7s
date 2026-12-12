@@ -263,13 +263,14 @@ impl App {
 mod tests {
     use std::sync::Arc;
 
+    use k9tui::widgets::table::TableData;
     use ratatui::{Terminal, backend::TestBackend, buffer::Cell};
 
     use super::*;
     use crate::{
         app::App,
         proc::{
-            CommandDisplay,
+            CommandDisplay, format_size,
             monitor::{DemoSource, demo_snapshot},
         },
     };
@@ -353,6 +354,28 @@ mod tests {
         let out = screen(&mut app);
         assert!(out.contains("Memory: 6.0G / 16.0G"), "{out}");
         assert!(out.contains("CPU: 1.9 / 8 cores"), "{out}");
+        // Rows follow the same mode: CPU in millicores, MEM as resident size.
+        let row = app.processes.model.items.first().unwrap();
+        let cells = row.ref_array();
+        let mem = format_size(row.rss);
+        assert!(cells.get(3).is_some_and(|c| c.ends_with('m')), "{cells:?}");
+        assert_eq!(cells.get(4), Some(&mem));
+        assert!(out.contains(&mem), "{out}");
+    }
+
+    #[test]
+    fn search_skips_metric_columns() {
+        let mut app = app();
+        let total = app.processes.model.items.len();
+        app.filter = "%".to_string();
+        app.rebuild_view();
+        assert!(app.processes.model.items.is_empty(), "`%` matched metrics");
+        app.on_key_event(key(KeyCode::Char('u')));
+        app.filter = "m".to_string();
+        app.rebuild_view();
+        let shown = app.processes.model.items.len();
+        assert!(shown < total, "`m` matched every row: {shown}/{total}");
+        assert!(app.processes.model.items.iter().all(|r| r.absolute));
     }
 
     #[test]
