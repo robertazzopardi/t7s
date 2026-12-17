@@ -4,10 +4,18 @@ expression: out
 ---
 [sessions]
 Enter open
-c new
-K kill
-F forget
+n new
+x kill
+d delete
 r restart
 [agent]
-Ctrl+] sessions
-Ctrl+q quit
+Ctrl+Space normal
+[agent-normal]
+i insert
+Esc sessions
+[ prev
+] next
+n new
+x kill
+d delete
+r restart

@@ -12,7 +12,7 @@ just a4s-demo   # vhs + real shell PTYs; isolated HOME, nothing real is touched
 
 - Run several CLI coding agents (Claude Code, Codex, a shell, ...) at once, each in its own PTY.
 - Sessions table with live status: working, blocked, done, idle or exited.
-- Full-screen agent view; every key except the a4s chords goes straight to the agent.
+- Full-screen agent view with Vim-style Insert and Normal modes; in Insert mode every key except `Ctrl+Space` goes straight to the agent.
 - Status from agent hooks (`a4s notify`), with output-based detection as a fallback.
 - A bell when a background session becomes blocked.
 - Sessions are remembered between runs and can be restarted (resumed where the agent supports it).
@@ -30,26 +30,43 @@ cargo install a4s --locked && a4s
 
 | Key | Action |
 | --- | --- |
-| `Enter` | Open the selected session |
-| `c` | New session |
-| `K` | Kill the selected session (asks first) |
-| `F` | Forget the selected session (asks first) |
-| `r` | Restart the selected session |
-| `1`-`9` / `Ctrl+1`-`Ctrl+9` | Open session N |
-| `q` / `Ctrl+c` / `Ctrl+q` | Quit |
+| `j` / `k` / `↑` / `↓` | Move selection |
+| `g` / `G` | Jump to top / bottom |
+| `Enter` / `l` | Open the selected session |
+| `n` | New session |
+| `x` | Kill the selected session (asks first) |
+| `d` | Kill and delete the selected session (asks first) |
+| `r` | Restart the selected session and open it |
+| `[` / `H` / `]` / `L` | Open previous / next session |
+| `1`-`9` | Open session N |
+| `f` | Toggle fullscreen (hide top bar) |
+| `q` / `Ctrl+c` | Quit |
 
 ### Agent view
 
-Keys go to the agent, including `q`, `Esc` and `Ctrl+c`. Only these single chords are handled by a4s:
+The agent view has two modes, shown in the border title (`[INSERT]` or `[NORMAL]`):
+
+- **Insert mode** (default when opening a running session): keys go straight to the agent, including `Esc`, `[`/`]`, `q`, and `Ctrl+c`. Press `Ctrl+Space` to enter Normal mode (or `Esc` once the agent has exited to return to Sessions).
+- **Normal mode** (also entered when inspecting an exited session):
 
 | Key | Action |
 | --- | --- |
-| `Ctrl+]` | Back to the sessions view |
-| `Esc` | Back to the sessions view, once the agent has exited |
-| `Ctrl+1`-`Ctrl+9` | Focus session N |
-| `Ctrl+q` | Quit a4s |
+| `i` / `a` / `Enter` / `Ctrl+Space` | Back to Insert mode (snaps to live screen) |
+| `Esc` / `h` | Back to the sessions view |
+| `k` / `j` | Scroll back / down 1 line |
+| `Ctrl+u` / `Ctrl+d` | Scroll back / down half a page |
+| `PageUp` / `PageDown` / `Ctrl+b` / `Ctrl+f` | Scroll back / down a full page |
+| `g` / `G` | Scroll to top of scrollback / live screen |
+| `[` / `H` / `]` / `L` | Previous / next session (stays in Normal mode) |
+| `1`-`9` | Jump to session N |
+| `n` / `x` / `d` / `r` | New / kill / delete / restart session |
+| `f` | Toggle fullscreen |
+| `q` / `Ctrl+c` | Quit a4s |
 
-`Ctrl+]` and `Ctrl+1`-`Ctrl+9` need a terminal with the kitty keyboard protocol (kitty, Ghostty, WezTerm, iTerm2 with CSI u). Elsewhere `Ctrl+]` arrives as `Ctrl+5`, so a4s treats `Ctrl+5` as back in those terminals (session 5 is still reachable from the sessions list). `Ctrl+4`, `Ctrl+6` and `Ctrl+7` arrive as `Ctrl+\`, `Ctrl+^` and `Ctrl+_`, so they go to the agent there (sessions 4, 6 and 7 are reached from the sessions list).
+### Confirm dialogs & New session modal
+
+- **Confirm dialogs**: `y` confirms immediately, `n` or `Esc` cancels, `h`/`l`/`←`/`→`/`Tab` toggles Yes/No.
+- **New session modal**: `Tab`/`Ctrl+j`/`↓` and `Shift+Tab`/`Ctrl+k`/`↑` move between fields, `h`/`l`/`←`/`→` cycle Agent (`j`/`k` also move off Agent), and leaving Name blank auto-names from the agent (`claude`, `claude-2`, ...).
 
 Quitting while an agent is working asks first. Quitting stops every agent.
 

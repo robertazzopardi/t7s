@@ -24,9 +24,6 @@ pub fn socket_name(pid: u32) -> String {
     format!("a4s-{pid}.sock")
 }
 
-/// Agent-mode chord back to the sessions list.
-pub const BACK: (KeyCode, KeyModifiers) =
-    (KeyCode::Char(']'), KeyModifiers::CONTROL);
-/// Agent-mode quit chord.
-pub const QUIT: (KeyCode, KeyModifiers) =
-    (KeyCode::Char('q'), KeyModifiers::CONTROL);
+/// Agent Insert-mode chord to enter Normal mode.
+pub const NORMAL_MODE: (KeyCode, KeyModifiers) =
+    (KeyCode::Char(' '), KeyModifiers::CONTROL);

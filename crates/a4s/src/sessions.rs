@@ -10,7 +10,7 @@ use k9tui::widgets::table::TableDataState;
 
 use crate::{
     agent::AgentProfile,
-    app::{App, View},
+    app::{AgentMode, App, View},
     pty::SessionId,
     session::Session,
     status::Status,
@@ -89,15 +89,28 @@ impl App {
         }
     }
 
+    fn mode_for(&self, id: SessionId) -> AgentMode {
+        if self.mux.session(id).is_some_and(Session::is_exited) {
+            AgentMode::Normal
+        } else {
+            AgentMode::Insert
+        }
+    }
+
     pub(crate) fn focus_session(&mut self, id: SessionId) {
         self.mux.focus_session(id);
         self.view = View::Agent;
+        self.agent_mode = self.mode_for(id);
     }
 
     /// Focus the `n`th session, 1-based. No-op for 0 or out of range.
     pub(crate) fn focus_nth(&mut self, n: usize) {
         if self.mux.focus_nth(n) {
             self.view = View::Agent;
+            self.agent_mode = self
+                .mux
+                .focused
+                .map_or(AgentMode::Insert, |id| self.mode_for(id));
         }
     }
 
@@ -107,6 +120,8 @@ impl App {
         if n == 0 {
             return;
         }
+        let keep_normal =
+            self.view == View::Agent && self.agent_mode == AgentMode::Normal;
         let cur = match self.view {
             View::Agent => self.mux.focused.and_then(|id| {
                 self.mux.sessions_by_id.iter().position(|s| s.id == id)
@@ -123,31 +138,53 @@ impl App {
             return;
         };
         self.focus_session(id);
+        if keep_normal {
+            self.agent_mode = AgentMode::Normal;
+        }
+    }
+
+    /// Return from Agent view to Sessions, keeping the focused session selected.
+    pub(crate) fn leave_agent(&mut self) {
+        let focused = self.mux.focused;
+        self.view = View::Sessions;
+        self.agent_mode = AgentMode::Insert;
+        self.refresh_table();
+        if let Some(pos) = focused.and_then(|id| {
+            self.mux.sessions_by_id.iter().position(|s| s.id == id)
+        }) {
+            self.sessions.view.state.select(Some(pos));
+        }
     }
 
     /// Kill the child by dropping its PTY. The row stays as `Exited` with
-    /// the sentinel code `KILLED_CODE` until forgotten or restarted.
+    /// the sentinel code `KILLED_CODE` until deleted or restarted.
     pub(crate) fn kill_session(&mut self, id: SessionId) {
         self.mux.kill_session(id);
         self.refresh_table();
     }
 
-    pub(crate) fn forget_session(&mut self, id: SessionId) {
+    /// Kill if still live and remove the session record.
+    pub(crate) fn delete_session(&mut self, id: SessionId) {
+        self.mux.kill_session(id);
         self.mux.forget_session(id);
         self.refresh_table();
+        if self.view == View::Agent && self.mux.focused.is_none() {
+            self.leave_agent();
+        }
     }
 
     /// Respawn an exited session in its directory, resuming when the
     /// profile supports it. Keeps the id and resets status tracking.
     pub fn restart_session(&mut self, id: SessionId) {
         let socket = self.socket_path().map(Path::to_path_buf);
-        if let Err(e) =
+        let res =
             self.mux
-                .restart_session(id, socket.as_deref(), self.bg_tx.clone())
-        {
-            self.status_line.set_message(e);
-        }
+                .restart_session(id, socket.as_deref(), self.bg_tx.clone());
         self.refresh_table();
+        match res {
+            Ok(()) => self.focus_session(id),
+            Err(e) => self.status_line.set_message(e),
+        }
     }
 
     /// Write bytes to a session's PTY. Returns `false` (writing nothing)
@@ -202,8 +239,7 @@ impl App {
             return;
         };
         let msg = format!("{} exited ({code})", s.name);
-        self.view = View::Sessions;
-        self.refresh_table();
+        self.leave_agent();
         self.status_line.set_message(msg);
     }
 

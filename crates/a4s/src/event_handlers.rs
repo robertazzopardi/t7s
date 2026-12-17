@@ -1,9 +1,9 @@
 use crossterm::event::{
-    KeyCode, KeyEvent, KeyEventKind, MouseEvent, MouseEventKind,
+    KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind,
 };
 use k9tui::{
     event::is_ctrl_c,
-    keymap::plain,
+    keymap::{Nav, plain},
     theme,
     widgets::{
         modal::{ConfirmDialog, DialogAction},
@@ -12,9 +12,8 @@ use k9tui::{
 };
 
 use crate::{
-    app::{App, View},
-    chords::{self, AppAction, DigitPolicy, Route},
-    defaults::QUIT,
+    app::{AgentMode, App, View},
+    chords::{self, AppAction, Route},
     keys::{encode, encode_paste},
     new_session::NewSessionModal,
     pty::{Pty, SessionId},
@@ -25,7 +24,7 @@ use crate::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pending {
     Kill(SessionId),
-    Forget(SessionId),
+    Delete(SessionId),
     Quit,
 }
 
@@ -46,6 +45,7 @@ impl App {
     /// Bracketed paste from the terminal, forwarded to the focused agent.
     pub fn on_paste(&mut self, text: &str) {
         if self.view != View::Agent
+            || self.agent_mode != AgentMode::Insert
             || self.new_modal.is_some()
             || self.confirm_dialog.is_some()
         {
@@ -100,28 +100,44 @@ impl App {
         }
     }
 
-    fn on_key_agent(&mut self, key: KeyEvent) {
-        if key.kind == KeyEventKind::Press {
-            self.scroll_focused(|_| 0);
-            // Agent is typing=true, so `[`/`]` are defined on the sessions map.
-            match self.config.keymap.action("sessions", plain(key)) {
-                "prev-sibling" => {
-                    self.focus_sibling(false);
-                    return;
-                }
-                "next-sibling" => {
-                    self.focus_sibling(true);
-                    return;
-                }
-                _ => {}
-            }
-        }
+    fn focused_rows(&mut self) -> usize {
+        self.mux
+            .focused
+            .and_then(|id| self.session_mut(id))
+            .and_then(|s| s.pty.as_ref())
+            .map_or(24, |p| usize::from(p.screen().screen().size().0))
+            .max(1)
+    }
+
+    fn enter_insert(&mut self) {
         let exited = self
             .mux
             .focused
             .and_then(|id| self.session_mut(id))
             .is_none_or(|s| s.is_exited());
-        match chords::route(key, exited, self.keys_enhanced) {
+        if exited {
+            self.status_line
+                .set_message("session exited — press r to restart");
+            return;
+        }
+        self.agent_mode = AgentMode::Insert;
+        self.scroll_focused(|_| 0);
+    }
+
+    fn on_key_agent(&mut self, key: KeyEvent) {
+        match self.agent_mode {
+            AgentMode::Insert => self.on_key_agent_insert(key),
+            AgentMode::Normal => self.on_key_agent_normal(key),
+        }
+    }
+
+    fn on_key_agent_insert(&mut self, key: KeyEvent) {
+        let exited = self
+            .mux
+            .focused
+            .and_then(|id| self.session_mut(id))
+            .is_none_or(|s| s.is_exited());
+        match chords::route(key, exited) {
             Route::Agent(k) => self.send_focused(|p| {
                 encode(
                     k,
@@ -129,19 +145,98 @@ impl App {
                     p.screen().screen().application_cursor(),
                 )
             }),
-            Route::App(action) => self.run_action(action),
+            Route::App(AppAction::Normal) => {
+                self.agent_mode = AgentMode::Normal;
+            }
+            Route::App(AppAction::Sessions) => self.leave_agent(),
             Route::Ignore => {}
         }
     }
 
-    fn run_action(&mut self, action: AppAction) {
-        match action {
-            AppAction::Quit => self.request_quit(),
-            AppAction::Focus(n) => self.focus_nth(n),
-            AppAction::Sessions => {
-                self.view = View::Sessions;
-                self.refresh_table();
+    fn on_key_agent_normal(&mut self, key: KeyEvent) {
+        if is_ctrl_c(key) {
+            self.request_quit();
+            return;
+        }
+        if chords::is_normal_chord(key) {
+            self.enter_insert();
+            return;
+        }
+        match (key.code, key.modifiers) {
+            (KeyCode::Char('u'), KeyModifiers::CONTROL) => {
+                let step = (self.focused_rows() / 2).max(1);
+                self.scroll_focused(|n| n.saturating_add(step));
+                return;
             }
+            (KeyCode::Char('d'), KeyModifiers::CONTROL) => {
+                let step = (self.focused_rows() / 2).max(1);
+                self.scroll_focused(|n| n.saturating_sub(step));
+                return;
+            }
+            (KeyCode::Char('b'), KeyModifiers::CONTROL) => {
+                let step = self.focused_rows();
+                self.scroll_focused(|n| n.saturating_add(step));
+                return;
+            }
+            (KeyCode::Char('f'), KeyModifiers::CONTROL) => {
+                let step = self.focused_rows();
+                self.scroll_focused(|n| n.saturating_sub(step));
+                return;
+            }
+            _ => {}
+        }
+        if let Some(n) = chords::digit_focus(key) {
+            self.focus_nth(n);
+            return;
+        }
+        let screen = "agent-normal";
+        match self.config.keymap.action(screen, plain(key)) {
+            "insert" => self.enter_insert(),
+            "back" => self.leave_agent(),
+            "prev-sibling" => self.focus_sibling(false),
+            "next-sibling" => self.focus_sibling(true),
+            "new" => self.open_new_modal(),
+            "kill" => {
+                if let Some(id) = self.mux.focused {
+                    self.prompt_kill_id(id);
+                }
+            }
+            "delete" => {
+                if let Some(id) = self.mux.focused {
+                    self.prompt_delete_id(id);
+                }
+            }
+            "restart" => {
+                if let Some(id) = self.mux.focused {
+                    self.restart_session(id);
+                }
+            }
+            "fullscreen" => self.fullscreen = !self.fullscreen,
+            "quit" => self.request_quit(),
+            _ => match self.config.keymap.nav(screen, plain(key)) {
+                Some(Nav::Up) => self.scroll_focused(|n| n.saturating_add(1)),
+                Some(Nav::Down) => {
+                    self.scroll_focused(|n| n.saturating_sub(1));
+                }
+                Some(Nav::Top) => self.scroll_focused(|_| usize::MAX),
+                Some(Nav::Bottom) => self.scroll_focused(|_| 0),
+                Some(Nav::PageUp) => {
+                    let step = self.focused_rows();
+                    self.scroll_focused(|n| n.saturating_add(step));
+                }
+                Some(Nav::PageDown) => {
+                    let step = self.focused_rows();
+                    self.scroll_focused(|n| n.saturating_sub(step));
+                }
+                Some(
+                    Nav::Left
+                    | Nav::Right
+                    | Nav::FirstColumn
+                    | Nav::LastColumn
+                    | Nav::ClearColumn,
+                )
+                | None => {}
+            },
         }
     }
 
@@ -174,24 +269,16 @@ impl App {
     }
 
     fn on_key_sessions(&mut self, key: KeyEvent) {
-        if is_ctrl_c(key) || (key.code, key.modifiers) == QUIT {
+        if is_ctrl_c(key) {
             self.request_quit();
             return;
         }
-        // Plain or Ctrl, as the top bar advertises `Ctrl+N`.
-        if let Some(n) = chords::digit_focus(key, DigitPolicy::Sessions) {
+        if let Some(n) = chords::digit_focus(key) {
             self.focus_nth(n);
             return;
         }
-        if plain(key) == KeyCode::Esc
-            && TableNavigationHandler::clear_column_selection(
-                &mut self.sessions.view,
-            )
-        {
-            return;
-        }
         let screen = "sessions";
-        let selected = self.selected_session().map(|(id, ..)| id);
+        let selected = self.selected_session_id();
         match self.config.keymap.action(screen, plain(key)) {
             "quit" => self.request_quit(),
             "fullscreen" => self.fullscreen = !self.fullscreen,
@@ -201,8 +288,16 @@ impl App {
                     self.focus_session(id);
                 }
             }
-            "kill" => self.prompt_kill(),
-            "forget" => self.prompt_forget(),
+            "kill" => {
+                if let Some(id) = selected {
+                    self.prompt_kill_id(id);
+                }
+            }
+            "delete" => {
+                if let Some(id) = selected {
+                    self.prompt_delete_id(id);
+                }
+            }
             "restart" => {
                 if let Some(id) = selected {
                     self.restart_session(id);
@@ -210,6 +305,11 @@ impl App {
             }
             "prev-sibling" => self.focus_sibling(false),
             "next-sibling" => self.focus_sibling(true),
+            "back" => {
+                TableNavigationHandler::clear_column_selection(
+                    &mut self.sessions.view,
+                );
+            }
             _ => {
                 if let Some(nav) = self.config.keymap.nav(screen, plain(key)) {
                     TableNavigationHandler::navigate_table(
@@ -222,16 +322,15 @@ impl App {
         }
     }
 
-    fn selected_session(&self) -> Option<(SessionId, String, bool)> {
-        let s = self.mux.sessions_by_id.get(self.selected_index()?)?;
-        Some((s.id, s.name.clone(), s.is_exited()))
+    fn selected_session_id(&self) -> Option<SessionId> {
+        self.mux
+            .sessions_by_id
+            .get(self.selected_index()?)
+            .map(|s| s.id)
     }
 
-    fn prompt_kill(&mut self) {
-        let Some(i) = self.selected_index() else {
-            return;
-        };
-        let Some(s) = self.mux.sessions_by_id.get(i) else {
+    fn prompt_kill_id(&mut self, id: SessionId) {
+        let Some(s) = self.mux.session(id) else {
             return;
         };
         if s.is_exited() {
@@ -239,7 +338,7 @@ impl App {
                 .set_message(format!("{} has already exited", s.name));
             return;
         }
-        self.pending = Some(Pending::Kill(s.id));
+        self.pending = Some(Pending::Kill(id));
         self.confirm_dialog = Some(ConfirmDialog::new(
             " Kill session ",
             format!(
@@ -251,19 +350,22 @@ impl App {
         ));
     }
 
-    fn prompt_forget(&mut self) {
-        let Some((id, name, exited)) = self.selected_session() else {
+    fn prompt_delete_id(&mut self, id: SessionId) {
+        let Some(s) = self.mux.session(id) else {
             return;
         };
-        if !exited {
-            self.status_line
-                .set_message(format!("Kill {name} before forgetting it"));
-            return;
-        }
-        self.pending = Some(Pending::Forget(id));
+        let message = if s.is_exited() {
+            format!("Delete session {}?\nFiles are not touched.", s.name)
+        } else {
+            format!(
+                "Kill and delete {} ({})?\nFiles are not touched.",
+                s.name, s.agent.name
+            )
+        };
+        self.pending = Some(Pending::Delete(id));
         self.confirm_dialog = Some(ConfirmDialog::new(
-            " Forget session ",
-            format!("Forget session {name}?\nFiles are not touched."),
+            " Delete session ",
+            message,
             theme::modal_danger_border(),
             1,
         ));
@@ -283,8 +385,8 @@ impl App {
                     (DialogAction::Submit, Some(Pending::Kill(id))) => {
                         self.kill_session(id);
                     }
-                    (DialogAction::Submit, Some(Pending::Forget(id))) => {
-                        self.forget_session(id);
+                    (DialogAction::Submit, Some(Pending::Delete(id))) => {
+                        self.delete_session(id);
                     }
                     (DialogAction::Submit, Some(Pending::Quit)) => self.quit(),
                     _ => {}
@@ -304,6 +406,11 @@ impl App {
                 let (name, agent, dir) = modal.submission();
                 let Some(agent) = agent else {
                     return;
+                };
+                let name = if name.is_empty() {
+                    self.mux.default_name(agent.name)
+                } else {
+                    name
                 };
                 // The form stays open on failure so the input can be fixed.
                 if self.create_session(&name, agent, &dir) {
@@ -404,14 +511,14 @@ mod tests {
     #[test]
     fn new_modal_opens_and_cancels() {
         let mut app = App::new();
-        press(&mut app, KeyCode::Char('c'));
+        press(&mut app, KeyCode::Char('n'));
         assert!(app.new_modal.is_some());
         press(&mut app, KeyCode::Esc);
         assert!(app.new_modal.is_none());
     }
 
     #[test]
-    fn bracket_keys_cycle_sessions() {
+    fn bracket_and_shift_hl_cycle_sessions_and_keep_normal_mode() {
         let mut app = App::new();
         let created = SystemTime::UNIX_EPOCH;
         for (i, name) in ["one", "two", "three"].into_iter().enumerate() {
@@ -432,12 +539,19 @@ mod tests {
         press(&mut app, KeyCode::Char(']'));
         assert_eq!(app.mux.focused, Some(2));
         assert_eq!(app.view, View::Agent);
+        assert_eq!(app.agent_mode, AgentMode::Insert);
+        app.agent_mode = AgentMode::Normal;
         press(&mut app, KeyCode::Char(']'));
         assert_eq!(app.mux.focused, Some(3));
-        press(&mut app, KeyCode::Char(']'));
+        assert_eq!(app.agent_mode, AgentMode::Normal);
+        press(&mut app, KeyCode::Char('L'));
         assert_eq!(app.mux.focused, Some(1));
+        assert_eq!(app.agent_mode, AgentMode::Normal);
         press(&mut app, KeyCode::Char('['));
         assert_eq!(app.mux.focused, Some(3));
+        press(&mut app, KeyCode::Char('H'));
+        assert_eq!(app.mux.focused, Some(2));
+        assert_eq!(app.agent_mode, AgentMode::Normal);
     }
 
     #[test]
@@ -558,14 +672,13 @@ mod tests {
             let mut app = App::new();
             app.create_session("one", &SH, &tmp());
             app.view = View::Sessions;
-            press(&mut app, KeyCode::Char('K'));
+            press(&mut app, KeyCode::Char('x'));
             assert!(app.confirm_dialog.is_some());
             assert!(
                 !app.mux.sessions_by_id[0].is_exited(),
                 "not before confirm"
             );
-            press(&mut app, KeyCode::Left); // select Yes
-            press(&mut app, KeyCode::Enter);
+            press(&mut app, KeyCode::Char('y'));
             assert!(app.confirm_dialog.is_none());
             assert_eq!(
                 app.mux.sessions_by_id[0].status.exit_code(),
@@ -580,28 +693,36 @@ mod tests {
             let mut app = App::new();
             app.create_session("one", &SH, &tmp());
             app.view = View::Sessions;
-            press(&mut app, KeyCode::Char('K'));
-            press(&mut app, KeyCode::Enter); // default is No
+            press(&mut app, KeyCode::Char('x'));
+            press(&mut app, KeyCode::Char('n'));
+            assert!(app.confirm_dialog.is_none());
             assert!(!app.mux.sessions_by_id[0].is_exited());
         }
 
         #[test]
-        fn forget_only_when_exited() {
+        fn delete_kills_and_forgets_live_session_in_one_step() {
             let mut app = App::new();
             app.create_session("one", &SH, &tmp());
             app.view = View::Sessions;
-            press(&mut app, KeyCode::Char('F'));
-            assert!(app.confirm_dialog.is_none());
-            assert!(app.status_line.message().contains("Kill one"));
-            let id = app.mux.sessions_by_id[0].id;
-            app.kill_session(id);
-            press(&mut app, KeyCode::Char('F'));
+            press(&mut app, KeyCode::Char('d'));
             assert!(app.confirm_dialog.is_some());
-            press(&mut app, KeyCode::Left);
-            press(&mut app, KeyCode::Enter);
+            press(&mut app, KeyCode::Char('y'));
             assert_eq!(app.mux.sessions_by_id.len(), 0);
             assert_eq!(app.sessions.model.items.len(), 0);
             assert_eq!(app.mux.recent.len(), 0);
+        }
+
+        #[test]
+        fn delete_also_works_on_exited_session() {
+            let mut app = App::new();
+            app.create_session("one", &SH, &tmp());
+            let id = app.mux.sessions_by_id[0].id;
+            app.kill_session(id);
+            app.view = View::Sessions;
+            press(&mut app, KeyCode::Char('d'));
+            assert!(app.confirm_dialog.is_some());
+            press(&mut app, KeyCode::Char('y'));
+            assert_eq!(app.mux.sessions_by_id.len(), 0);
         }
 
         #[test]
@@ -612,11 +733,14 @@ mod tests {
             app.restart_session(id);
             assert!(app.status_line.message().contains("exited"));
             app.kill_session(id);
-            app.restart_session(id);
+            app.view = View::Sessions;
+            press(&mut app, KeyCode::Char('r'));
             let s = &app.mux.sessions_by_id[0];
             assert!(s.pty.is_some());
             assert_eq!(s.status.status(), Status::Idle);
             assert_eq!(s.id, id);
+            assert_eq!(app.view, View::Agent);
+            assert_eq!(app.agent_mode, AgentMode::Insert);
         }
 
         #[test]
@@ -654,13 +778,17 @@ mod tests {
         }
 
         #[test]
-        fn reopening_exited_session_stays_in_agent() {
+        fn reopening_exited_session_stays_in_agent_normal_mode() {
             let mut app = App::new();
             assert!(app.create_session("gone", &EXIT3, &tmp()));
             let id = app.mux.sessions_by_id[0].id;
             wait_exited(&mut app, id);
             app.focus_session(id);
             assert_eq!(app.view, View::Agent);
+            assert_eq!(app.agent_mode, AgentMode::Normal);
+            press(&mut app, KeyCode::Char('i'));
+            assert_eq!(app.agent_mode, AgentMode::Normal);
+            assert!(app.status_line.message().contains("exited"));
             app.on_tick();
             assert_eq!(
                 app.view,
@@ -735,22 +863,44 @@ mod tests {
         }
 
         #[test]
-        fn ctrl_number_switches_focus() {
+        fn insert_mode_passes_brackets_and_ctrl_digits_to_agent() {
+            let mut app = App::new();
+            app.create_session("one", &SH, &tmp());
+            app.create_session("two", &SH, &tmp());
+            let b = app.mux.sessions_by_id[1].id;
+            assert_eq!(app.mux.focused, Some(b));
+            assert_eq!(app.agent_mode, AgentMode::Insert);
+            press(&mut app, KeyCode::Char('['));
+            press(&mut app, KeyCode::Char(']'));
+            ctrl(&mut app, '1');
+            assert_eq!(app.mux.focused, Some(b));
+            type_str(&mut app, "echo [ok]");
+            press(&mut app, KeyCode::Enter);
+            wait_screen(&mut app, b, "[ok]");
+        }
+
+        #[test]
+        fn normal_mode_number_switches_focus_and_returns_to_insert() {
             let mut app = App::new();
             app.create_session("one", &SH, &tmp());
             app.create_session("two", &SH, &tmp());
             let (a, b) =
                 (app.mux.sessions_by_id[0].id, app.mux.sessions_by_id[1].id);
             assert_eq!(app.mux.focused, Some(b));
-            ctrl(&mut app, '1');
+            ctrl(&mut app, ' ');
+            assert_eq!(app.agent_mode, AgentMode::Normal);
+            press(&mut app, KeyCode::Char('1'));
             assert_eq!(app.mux.focused, Some(a));
+            assert_eq!(app.agent_mode, AgentMode::Insert);
             assert_eq!(app.mux.recent, vec![a, b]);
-            ctrl(&mut app, '9'); // no such session
+            ctrl(&mut app, ' ');
+            press(&mut app, KeyCode::Char('9')); // no such session
             assert_eq!(app.mux.focused, Some(a));
+            assert_eq!(app.agent_mode, AgentMode::Normal);
         }
 
         #[test]
-        fn back_chord_leaves_agent_view_and_digit_reenters() {
+        fn normal_mode_leaves_agent_and_sessions_l_or_digit_reenters() {
             let mut app = App::new();
             assert!(app.create_session("one", &SH, &tmp()));
             let id = app.mux.sessions_by_id[0].id;
@@ -762,13 +912,113 @@ mod tests {
             );
             press(&mut app, KeyCode::Esc);
             assert_eq!(app.view, View::Agent, "Esc goes to a running agent");
-            ctrl(&mut app, ']');
+            ctrl(&mut app, ' ');
+            assert_eq!(app.agent_mode, AgentMode::Normal);
+            press(&mut app, KeyCode::Esc);
+            assert_eq!(app.view, View::Sessions);
+            assert_eq!(app.selected_index(), Some(0));
+            press(&mut app, KeyCode::Char('l'));
+            assert_eq!(app.view, View::Agent);
+            assert_eq!(app.agent_mode, AgentMode::Insert);
+            ctrl(&mut app, ' ');
+            press(&mut app, KeyCode::Char('h'));
             assert_eq!(app.view, View::Sessions);
             press(&mut app, KeyCode::Char('1'));
             assert_eq!(app.view, View::Agent);
-            app.view = View::Sessions;
-            ctrl(&mut app, '1');
-            assert_eq!(app.view, View::Agent, "Ctrl+N works in sessions view");
+        }
+
+        #[test]
+        fn normal_mode_scrollback_and_insert_keys() {
+            let mut app = App::new();
+            app.create_session("one", &SH, &tmp());
+            let id = app.mux.sessions_by_id[0].id;
+            let pty = app.session_mut(id).unwrap().pty.as_mut().unwrap();
+            let mut lines = String::new();
+            for i in 1..=80 {
+                let _ = writeln!(lines, "line-{i}");
+            }
+            pty.screen().process(lines.as_bytes());
+
+            ctrl(&mut app, ' ');
+            assert_eq!(app.agent_mode, AgentMode::Normal);
+            let scroll = |app: &App| {
+                app.mux.sessions_by_id[0]
+                    .pty
+                    .as_ref()
+                    .unwrap()
+                    .screen()
+                    .screen()
+                    .scrollback()
+            };
+            press(&mut app, KeyCode::Char('k'));
+            assert_eq!(scroll(&app), 1);
+            press(&mut app, KeyCode::Char('j'));
+            assert_eq!(scroll(&app), 0);
+            ctrl(&mut app, 'u');
+            assert!(scroll(&app) > 1);
+            ctrl(&mut app, 'd');
+            assert_eq!(scroll(&app), 0);
+            press(&mut app, KeyCode::Char('g'));
+            assert!(scroll(&app) > 10);
+            press(&mut app, KeyCode::Char('G'));
+            assert_eq!(scroll(&app), 0);
+
+            press(&mut app, KeyCode::Char('k'));
+            assert_eq!(scroll(&app), 1);
+            press(&mut app, KeyCode::Char('i'));
+            assert_eq!(app.agent_mode, AgentMode::Insert);
+            assert_eq!(
+                scroll(&app),
+                0,
+                "returning to insert snaps to live screen"
+            );
+
+            ctrl(&mut app, ' ');
+            press(&mut app, KeyCode::Char('a'));
+            assert_eq!(app.agent_mode, AgentMode::Insert);
+            ctrl(&mut app, ' ');
+            press(&mut app, KeyCode::Enter);
+            assert_eq!(app.agent_mode, AgentMode::Insert);
+            ctrl(&mut app, ' ');
+            ctrl(&mut app, ' ');
+            assert_eq!(app.agent_mode, AgentMode::Insert);
+        }
+
+        #[test]
+        fn normal_mode_fullscreen_and_delete_live_session() {
+            let mut app = App::new();
+            app.create_session("one", &SH, &tmp());
+            ctrl(&mut app, ' ');
+            press(&mut app, KeyCode::Char('f'));
+            assert!(app.fullscreen);
+            press(&mut app, KeyCode::Char('f'));
+            assert!(!app.fullscreen);
+            press(&mut app, KeyCode::Char('d'));
+            assert!(app.confirm_dialog.is_some());
+            press(&mut app, KeyCode::Char('y'));
+            assert_eq!(app.mux.sessions_by_id.len(), 0);
+            assert_eq!(app.view, View::Sessions);
+        }
+
+        #[test]
+        fn new_modal_blank_name_uses_default_name() {
+            let mut app = App::new();
+            press(&mut app, KeyCode::Char('n'));
+            assert!(app.new_modal.is_some());
+            press(&mut app, KeyCode::Tab);
+            press(&mut app, KeyCode::Char('h')); // wrap claude -> shell
+            press(&mut app, KeyCode::Enter);
+            assert!(app.new_modal.is_none());
+            assert_eq!(app.mux.sessions_by_id.len(), 1);
+            assert_eq!(app.mux.sessions_by_id[0].name, "shell");
+
+            ctrl(&mut app, ' ');
+            press(&mut app, KeyCode::Char('n'));
+            press(&mut app, KeyCode::Tab);
+            press(&mut app, KeyCode::Char('h'));
+            press(&mut app, KeyCode::Enter);
+            assert_eq!(app.mux.sessions_by_id.len(), 2);
+            assert_eq!(app.mux.sessions_by_id[1].name, "shell-2");
         }
 
         #[test]
@@ -785,21 +1035,22 @@ mod tests {
             let mut app = App::new();
             app.running = true;
             app.create_session("one", &SH, &tmp());
-            ctrl(&mut app, 'q');
+            ctrl(&mut app, ' ');
+            press(&mut app, KeyCode::Char('q'));
             assert!(!app.running, "idle agents quit without asking");
             // quit() marked "one" killed, so the busy check needs a fresh session.
             app.running = true;
             app.create_session("two", &SH, &tmp());
             let id = app.mux.sessions_by_id.last().unwrap().id;
             app.on_hook(id, Status::Working);
-            ctrl(&mut app, 'q');
+            ctrl(&mut app, ' ');
+            press(&mut app, KeyCode::Char('q'));
             assert!(app.running);
             assert!(app.confirm_dialog.is_some());
-            press(&mut app, KeyCode::Enter); // default No
+            press(&mut app, KeyCode::Char('n'));
             assert!(app.running);
-            ctrl(&mut app, 'q');
-            press(&mut app, KeyCode::Left);
-            press(&mut app, KeyCode::Enter);
+            press(&mut app, KeyCode::Char('q'));
+            press(&mut app, KeyCode::Char('y'));
             assert!(!app.running);
         }
 

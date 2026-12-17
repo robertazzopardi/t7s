@@ -42,7 +42,7 @@ impl Session {
         self.status.exited(KILLED_CODE, at);
     }
 
-    /// Table row; `number` is the 1-based `#` (also the `Ctrl+N` number).
+    /// Table row; `number` is the 1-based `#` (also the `1-9` shortcut).
     #[must_use]
     pub fn row(&self, number: usize, now: SystemTime) -> SessionRow {
         let status = self.status.status();

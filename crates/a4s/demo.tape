@@ -1,6 +1,6 @@
 # a4s README demo — real shell PTYs, isolated HOME/XDG_STATE_HOME.
 # Prereq: just a4s-demo (builds release + wipes .demo-home)
-# Create auto-opens the agent view; Ctrl+] is BACK (same chord a4s binds).
+# Create auto-opens the agent view; Ctrl+Space enters Normal mode, Esc returns to Sessions.
 # Table-heavy: linger on Sessions so VHS keeps the cyan selection bar in the palette.
 
 Output demo.gif
@@ -28,7 +28,7 @@ Show
 Sleep 1.5s
 
 # new session → frontend shell (Left wraps claude → shell)
-Type "c"
+Type "n"
 Sleep 500ms
 Type "frontend"
 Sleep 300ms
@@ -43,13 +43,15 @@ Sleep 500ms
 Type "echo hello from frontend"
 Enter
 Sleep 500ms
-Ctrl+]
+Ctrl+Space
+Sleep 150ms
+Escape
 
 # show selection bar with 1 row before second create
 Sleep 1.5s
 
 # second session → backend shell
-Type "c"
+Type "n"
 Sleep 500ms
 Type "backend"
 Sleep 300ms
@@ -63,7 +65,9 @@ Sleep 500ms
 Type "echo hello from backend"
 Enter
 Sleep 500ms
-Ctrl+]
+Ctrl+Space
+Sleep 150ms
+Escape
 
 # linger on Sessions [2] so cyan selection dominates the GIF palette
 Sleep 4.5s
@@ -77,7 +81,9 @@ Sleep 800ms
 # brief open, back, quit
 Enter
 Sleep 600ms
-Ctrl+]
+Ctrl+Space
+Sleep 150ms
+Escape
 Sleep 800ms
 
 Type "q"

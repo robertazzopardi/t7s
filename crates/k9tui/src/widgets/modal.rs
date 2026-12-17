@@ -1,4 +1,4 @@
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     prelude::{Alignment, Buffer, Constraint, Direction, Layout, Rect, Widget},
     style::Style,
@@ -162,9 +162,21 @@ impl ConfirmDialog {
 
     pub const fn handle_key_events(&mut self, key: KeyEvent) -> DialogAction {
         match (key.modifiers, key.code) {
-            (_, KeyCode::Esc) => {
+            (_, KeyCode::Esc)
+            | (
+                KeyModifiers::NONE | KeyModifiers::SHIFT,
+                KeyCode::Char('n' | 'N'),
+            ) => {
                 self.close();
                 DialogAction::Cancel
+            }
+            (
+                KeyModifiers::NONE | KeyModifiers::SHIFT,
+                KeyCode::Char('y' | 'Y'),
+            ) => {
+                self.selected_button = 0;
+                self.close();
+                DialogAction::Submit
             }
             (_, KeyCode::Enter) => {
                 let action = if self.is_confirmed() {
@@ -175,7 +187,14 @@ impl ConfirmDialog {
                 self.close();
                 action
             }
-            (_, KeyCode::Left | KeyCode::Right) => {
+            (
+                _,
+                KeyCode::Left
+                | KeyCode::Right
+                | KeyCode::Tab
+                | KeyCode::BackTab,
+            )
+            | (KeyModifiers::NONE, KeyCode::Char('h' | 'l')) => {
                 self.toggle_button();
                 DialogAction::None
             }
@@ -218,7 +237,7 @@ impl Widget for ConfirmDialog {
             .render(content_layout, buf);
 
         let buttons = Buttons {
-            buttons: vec!["Yes", "No"],
+            buttons: vec!["Yes (y)", "No (n)"],
             selected: self.selected_button,
         };
         let button_layout = *inner_layout.get(1).unwrap_or(&Rect::ZERO);
@@ -545,6 +564,58 @@ mod tests {
         assert!(!dialog.is_confirmed());
         dialog.handle_key_events(KeyEvent::from(KeyCode::Left));
         assert!(dialog.is_confirmed());
+    }
+
+    #[test]
+    fn confirm_dialog_vim_and_yn_shortcuts() {
+        for (c, mods) in [
+            ('y', KeyModifiers::NONE),
+            ('Y', KeyModifiers::SHIFT),
+            ('Y', KeyModifiers::NONE),
+        ] {
+            let mut dialog =
+                ConfirmDialog::new("Delete?", "sure?", Style::default(), 1);
+            let action =
+                dialog.handle_key_events(KeyEvent::new(KeyCode::Char(c), mods));
+            assert_eq!(action, DialogAction::Submit);
+            assert!(dialog.is_confirmed());
+            assert!(!dialog.is_open);
+        }
+
+        for (c, mods) in [
+            ('n', KeyModifiers::NONE),
+            ('N', KeyModifiers::SHIFT),
+            ('N', KeyModifiers::NONE),
+        ] {
+            let mut dialog =
+                ConfirmDialog::new("Delete?", "sure?", Style::default(), 0);
+            let action =
+                dialog.handle_key_events(KeyEvent::new(KeyCode::Char(c), mods));
+            assert_eq!(action, DialogAction::Cancel);
+            assert!(!dialog.is_open);
+        }
+
+        let mut dialog =
+            ConfirmDialog::new("Delete?", "sure?", Style::default(), 0);
+        assert_eq!(
+            dialog.handle_key_events(KeyEvent::new(
+                KeyCode::Char('y'),
+                KeyModifiers::CONTROL,
+            )),
+            DialogAction::None
+        );
+        assert!(dialog.is_open);
+
+        for key in [
+            KeyEvent::from(KeyCode::Char('l')),
+            KeyEvent::from(KeyCode::Char('h')),
+            KeyEvent::from(KeyCode::Tab),
+            KeyEvent::from(KeyCode::BackTab),
+        ] {
+            let before = dialog.is_confirmed();
+            assert_eq!(dialog.handle_key_events(key), DialogAction::None);
+            assert_ne!(dialog.is_confirmed(), before);
+        }
     }
 
     #[test]

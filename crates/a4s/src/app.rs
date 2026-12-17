@@ -58,10 +58,18 @@ pub enum View {
     Agent,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AgentMode {
+    #[default]
+    Insert,
+    Normal,
+}
+
 pub struct App {
     pub(crate) running: bool,
     pub(crate) config: Config,
     pub(crate) view: View,
+    pub(crate) agent_mode: AgentMode,
     pub(crate) sessions: TableDataState<SessionRow>,
     pub(crate) status_line: StatusLine,
     pub(crate) confirm_dialog: Option<ConfirmDialog>,
@@ -78,8 +86,6 @@ pub struct App {
     /// Keeps the hook socket alive (and removes it on drop).
     #[cfg(unix)]
     pub(crate) hook_socket: Option<HookSocket>,
-    /// Kitty keyboard enhancement is on, so Ctrl+] and Ctrl+5 differ.
-    pub(crate) keys_enhanced: bool,
     /// Hide the top bar so main content uses the full height.
     pub(crate) fullscreen: bool,
 }
@@ -92,6 +98,7 @@ impl App {
             running: false,
             config: defaults(&SPEC),
             view: View::default(),
+            agent_mode: AgentMode::default(),
             sessions: TableDataState::new(Vec::new()),
             status_line: StatusLine::new(),
             confirm_dialog: None,
@@ -105,7 +112,6 @@ impl App {
             bg_rx,
             #[cfg(unix)]
             hook_socket: None,
-            keys_enhanced: false,
             fullscreen: false,
         }
     }
@@ -251,14 +257,13 @@ impl TuiApp for App {
                 every.tick().await;
             }
         });
-        let guard = InputModes::enter();
-        self.keys_enhanced = guard.enhanced;
+        let _guard = InputModes::enter();
         self.run(terminal)
     }
 }
 
-/// Keyboard enhancement (for Ctrl+digit chords) and mouse capture, undone
-/// on drop and on panic.
+/// Keyboard enhancement (for child PTYs like `Shift+Enter`) and mouse capture,
+/// undone on drop and on panic.
 struct InputModes {
     enhanced: bool,
 }
