@@ -23,5 +23,6 @@ fn default_bars_are_unchanged() {
     let mut out = String::new();
     section(&mut out, "sessions");
     section(&mut out, "agent");
+    section(&mut out, "agent-normal");
     insta::assert_snapshot!(out);
 }

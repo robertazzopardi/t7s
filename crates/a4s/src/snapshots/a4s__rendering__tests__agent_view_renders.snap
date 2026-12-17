@@ -2,14 +2,14 @@
 source: crates/a4s/src/rendering.rs
 expression: dump(&terminal)
 ---
-          <Ctrl+1> <Ctrl+]> sess             _____
-                   <Ctrl+q> quit  _____     /  |  |  ______
+          <1> ○ on <Ctrl+Space>              _____
+                                  _____     /  |  |  ______
                                   \__  \   /   |  |_/  ___/
                                    / __ \_/    ^   /\___ \
                                   (____  /\____   |/____  >
                                        \/      |__|     \/
 
-┌──────────────────── one · test-sleep ────────────────────┐
+┌─────────────── one · test-sleep [INSERT] ────────────────┐
 │hello red                                                 │
 │second line█                                              │
 │                                                          │

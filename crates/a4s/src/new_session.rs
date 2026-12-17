@@ -1,9 +1,9 @@
-//! The `c` form: Name, Agent (cycled with left/right) and Dir. Built from
+//! The `n` form: Name, Agent (cycled with h/l or left/right) and Dir. Built from
 //! k9tui's `ModalField`; k9tui has no generic form widget.
 
 use std::path::PathBuf;
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use k9tui::{
     theme,
     widgets::modal::{DialogAction, ModalField},
@@ -32,6 +32,7 @@ impl NewSessionModal {
     #[must_use]
     pub fn new(dir: &str) -> Self {
         let mut name = ModalField::new("Name");
+        name.input.set_placeholder_text("(auto)");
         let mut agent = ModalField::new("Agent");
         // Options make `input_key` a no-op on Agent, so typing cannot edit it.
         agent.set_options(PROFILES.iter().map(|p| p.name).collect());
@@ -74,13 +75,32 @@ impl NewSessionModal {
 
     #[allow(clippy::wildcard_enum_match_arm)]
     pub fn handle_key_events(&mut self, key: KeyEvent) -> DialogAction {
-        match key.code {
-            KeyCode::Esc => return DialogAction::Cancel,
-            KeyCode::Enter => return DialogAction::Submit,
-            KeyCode::Tab | KeyCode::Down => self.move_focus(true),
-            KeyCode::BackTab | KeyCode::Up => self.move_focus(false),
-            KeyCode::Left | KeyCode::Right if self.focus == AGENT => {
-                self.cycle_agent(key.code == KeyCode::Right);
+        match (key.modifiers, key.code) {
+            (_, KeyCode::Esc) => return DialogAction::Cancel,
+            (_, KeyCode::Enter) => return DialogAction::Submit,
+            (_, KeyCode::Tab | KeyCode::Down)
+            | (KeyModifiers::CONTROL, KeyCode::Char('j' | 'n')) => {
+                self.move_focus(true);
+            }
+            (_, KeyCode::BackTab | KeyCode::Up)
+            | (KeyModifiers::CONTROL, KeyCode::Char('k' | 'p')) => {
+                self.move_focus(false);
+            }
+            (KeyModifiers::NONE, KeyCode::Char('j')) if self.focus == AGENT => {
+                self.move_focus(true);
+            }
+            (KeyModifiers::NONE, KeyCode::Char('k')) if self.focus == AGENT => {
+                self.move_focus(false);
+            }
+            (_, KeyCode::Left) | (KeyModifiers::NONE, KeyCode::Char('h'))
+                if self.focus == AGENT =>
+            {
+                self.cycle_agent(false);
+            }
+            (_, KeyCode::Right) | (KeyModifiers::NONE, KeyCode::Char('l'))
+                if self.focus == AGENT =>
+            {
+                self.cycle_agent(true);
             }
             _ => {
                 if let Some(f) = self.fields.get_mut(self.focus) {
@@ -150,7 +170,7 @@ impl Widget for &NewSessionModal {
             }
         }
         if let Some(&hint) = rows.get(4) {
-            Paragraph::new("Tab next  ←/→ agent  Enter create  Esc cancel")
+            Paragraph::new("Tab/C-j next  h/l agent  Enter create  Esc cancel")
                 .style(theme::muted())
                 .alignment(Alignment::Center)
                 .render(hint, buf);
@@ -160,12 +180,14 @@ impl Widget for &NewSessionModal {
 
 #[cfg(test)]
 mod tests {
-    use crossterm::event::KeyModifiers;
-
     use super::*;
 
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn ctrl(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
     }
 
     #[test]
@@ -187,6 +209,31 @@ mod tests {
             m.handle_key_events(key(KeyCode::Enter)),
             DialogAction::Submit
         );
+    }
+
+    #[test]
+    fn vim_modal_navigation_and_text_fields_accept_hjkl() {
+        let mut m = NewSessionModal::new("/tmp");
+        for c in "hjkl".chars() {
+            m.handle_key_events(key(KeyCode::Char(c)));
+        }
+        assert_eq!(m.submission().0, "hjkl");
+        m.handle_key_events(ctrl('j'));
+        assert_eq!(m.focus, AGENT);
+        m.handle_key_events(key(KeyCode::Char('h')));
+        assert_eq!(m.submission().1.map(|p| p.name), Some("shell"));
+        m.handle_key_events(key(KeyCode::Char('l')));
+        assert_eq!(m.submission().1.map(|p| p.name), Some("claude"));
+        m.handle_key_events(key(KeyCode::Char('j')));
+        assert_eq!(m.focus, DIR);
+        for c in "/hjkl".chars() {
+            m.handle_key_events(key(KeyCode::Char(c)));
+        }
+        assert_eq!(m.submission().2, PathBuf::from("/tmp/hjkl"));
+        m.handle_key_events(ctrl('k'));
+        assert_eq!(m.focus, AGENT);
+        m.handle_key_events(key(KeyCode::Char('k')));
+        assert_eq!(m.focus, NAME);
     }
 
     #[test]

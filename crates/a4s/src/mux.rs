@@ -90,6 +90,24 @@ impl SessionMux {
         self.sessions_by_id.iter().find(|s| s.id == id)
     }
 
+    fn name_taken(&self, name: &str) -> bool {
+        self.sessions_by_id.iter().any(|s| s.name == name)
+            || self.orphans.iter().any(|o| o.name == name)
+    }
+
+    /// Next unused session name starting from `base` (`base`, `base-2`, ...).
+    #[must_use]
+    pub fn default_name(&self, base: &str) -> String {
+        if !self.name_taken(base) {
+            return base.to_string();
+        }
+        let max = self.sessions_by_id.len() + self.orphans.len() + 2;
+        (2..=max)
+            .map(|i| format!("{base}-{i}"))
+            .find(|candidate| !self.name_taken(candidate))
+            .unwrap_or_default()
+    }
+
     /// Validate and spawn a new session. On success returns its id.
     ///
     /// # Errors
@@ -116,18 +134,14 @@ impl SessionMux {
                 dir.display()
             ));
         }
-        let name_taken = |m: &Self| {
-            m.sessions_by_id.iter().any(|s| s.name == name)
-                || m.orphans.iter().any(|o| o.name == name)
-        };
-        if name_taken(self) {
+        if self.name_taken(name) {
             return Err(format!("name `{name}` is already in use"));
         }
         let repo = manifest::repo_root(dir);
         if let Some(r) = &repo {
             let _ = self.adopt_repo(r);
             // Adopt can load a row with this name from the repo manifest.
-            if name_taken(self) {
+            if self.name_taken(name) {
                 return Err(format!("name `{name}` is already in use"));
             }
         }
@@ -455,6 +469,32 @@ fn launch_command(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_name_avoids_existing_and_orphans() {
+        let mut mux = SessionMux::new();
+        assert_eq!(mux.default_name("claude"), "claude");
+        mux.orphans.push(Entry {
+            name: "claude".into(),
+            agent: "nope".into(),
+            dir: "/".into(),
+            repo: None,
+            created: None,
+            ended: None,
+            exit_code: None,
+        });
+        assert_eq!(mux.default_name("claude"), "claude-2");
+        mux.add_entries(vec![Entry {
+            name: "claude-2".into(),
+            agent: "claude".into(),
+            dir: "/".into(),
+            repo: None,
+            created: None,
+            ended: None,
+            exit_code: None,
+        }]);
+        assert_eq!(mux.default_name("claude"), "claude-3");
+    }
 
     #[test]
     fn resolve_dir_expands_tilde_and_relative() {

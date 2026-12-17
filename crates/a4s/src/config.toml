@@ -1,31 +1,48 @@
 # Built-in a4s definitions, merged over k9tui's config.toml.
 [a4s.keys]
-open = "enter"
-new = "c"
-kill = "K"
-forget = "F"
+open = ["enter", "l"]
+insert = ["i", "a", "enter"]
+new = "n"
+kill = "x"
+delete = "d"
 restart = "r"
-prev-sibling = "["
-next-sibling = "]"
+prev-sibling = ["[", "H"]
+next-sibling = ["]", "L"]
+back = ["esc", "h"]
 
 [a4s.screens.sessions]
 hotkeys = [
   { action = "open", label = "open" },
   { action = "new", label = "new" },
   { action = "kill", label = "kill" },
-  { action = "forget", label = "forget" },
+  { action = "delete", label = "delete" },
   { action = "restart", label = "restart" },
 ]
 hidden = [
   "prev-sibling", "next-sibling",
-  "search", "quit", "back", "down", "up", "top", "bottom", "fullscreen",
+  "quit", "back", "down", "up", "top", "bottom", "fullscreen",
 ]
 
 [a4s.screens.agent]
 typing = true
 hotkeys = [
-  { key = "Ctrl+]", label = "sessions" },
-  { key = "Ctrl+q", label = "quit" },
+  { key = "Ctrl+Space", label = "normal" },
+]
+
+[a4s.screens.agent-normal]
+hotkeys = [
+  { action = "insert", label = "insert" },
+  { action = "back", label = "sessions" },
+  { action = "prev-sibling", label = "prev" },
+  { action = "next-sibling", label = "next" },
+  { action = "new", label = "new" },
+  { action = "kill", label = "kill" },
+  { action = "delete", label = "delete" },
+  { action = "restart", label = "restart" },
+]
+hidden = [
+  "quit", "fullscreen",
+  "down", "up", "top", "bottom", "page-up", "page-down",
 ]
 
 [a4s.screens.global]
