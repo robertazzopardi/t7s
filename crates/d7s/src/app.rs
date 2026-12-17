@@ -2592,7 +2592,7 @@ mod tests {
         assert!(idle.contains("New row"));
         assert!(idle.contains("> Edit"));
         app.on_key_event(key('i')).unwrap();
-        let editing = render_text(&mut app);
+        let editing = render_sized(&mut app, 200, 40);
         assert!(editing.contains("> Cancel"));
         assert!(editing.contains("> Next col"));
         assert!(editing.contains("Ctrl+e"));

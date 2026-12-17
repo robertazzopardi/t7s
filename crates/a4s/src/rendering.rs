@@ -6,7 +6,7 @@ use k9tui::{
         hotkey::Hotkey,
         status_line::FOOTER_HEIGHT,
         table::DataTable,
-        top_bar::{TOPBAR_HEIGHT, TopBarView},
+        top_bar::{TOPBAR_CONTENT_HEIGHT, TOPBAR_HEIGHT, TopBarView},
     },
 };
 use ratatui::{
@@ -43,7 +43,7 @@ impl App {
                     &format!("{glyph} {}", s.name),
                 ))
             })
-            .take(usize::from(TOPBAR_HEIGHT - 2))
+            .take(usize::from(TOPBAR_CONTENT_HEIGHT - 1))
             .collect()
     }
 

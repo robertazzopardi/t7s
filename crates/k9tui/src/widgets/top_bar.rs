@@ -1,7 +1,7 @@
 use ratatui::{
     prelude::{Buffer, Constraint, Layout, Rect, Widget},
     text::{Line, Span},
-    widgets::Paragraph,
+    widgets::{Block, Padding, Paragraph},
 };
 
 use crate::{
@@ -23,14 +23,18 @@ const NO_RECENT_COLUMN_FILLS: [Constraint; 3] = [
     Constraint::Length(0),
     Constraint::Fill(56),
 ];
-// Second row is a blank spacer before the box below — no rule drawn into it.
-const ROW_CONSTRAINTS: [Constraint; 2] =
-    [Constraint::Fill(1), Constraint::Length(1)];
 const MIN_APP_LABEL_WIDTH: u16 = 8;
-const APP_LABEL_RIGHT_MARGIN: u16 = 1;
+
+/// Content rows inside [`TopBarView`] (fits the 6-line ASCII logos and info stacks).
+pub const TOPBAR_CONTENT_HEIGHT: u16 = 6;
+/// Outer horizontal padding around the top bar (1 cell left and right, 0 top
+/// and bottom) so content aligns horizontally with the inner edge of the
+/// bordered panel below, matching k9s.
+const TOPBAR_PADDING: Padding = Padding::horizontal(1);
 
 /// Rows the app reserves for [`TopBarView`].
-pub const TOPBAR_HEIGHT: u16 = 7;
+pub const TOPBAR_HEIGHT: u16 =
+    TOPBAR_CONTENT_HEIGHT + TOPBAR_PADDING.top + TOPBAR_PADDING.bottom;
 
 pub struct TopBarView<'a> {
     pub summary: &'a str,
@@ -43,12 +47,10 @@ pub struct TopBarView<'a> {
 
 impl Widget for TopBarView<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let row = Layout::vertical(ROW_CONSTRAINTS)
-            .spacing(0)
-            .split(area)
-            .first()
-            .copied()
-            .unwrap_or(area);
+        let row = Block::new().padding(TOPBAR_PADDING).inner(area);
+        if row.width == 0 || row.height == 0 {
+            return;
+        }
 
         let app_name_lines = self.app_name.trim_matches('\n').lines();
         let app_name_width =
@@ -59,9 +61,7 @@ impl Widget for TopBarView<'_> {
 
         let [main_area, app_logo_cell] = Layout::horizontal([
             Constraint::Fill(1),
-            Constraint::Length(
-                app_label_width.saturating_add(APP_LABEL_RIGHT_MARGIN),
-            ),
+            Constraint::Length(app_label_width),
         ])
         .spacing(1)
         .areas(row);
@@ -96,9 +96,7 @@ impl Widget for TopBarView<'_> {
         HotkeyView::new(self.hotkeys).render(hotkey_cell, buf);
         HotkeyView::new(self.global_hotkeys).render(global_cell, buf);
 
-        let label_align_width =
-            (app_logo_cell.width.saturating_sub(APP_LABEL_RIGHT_MARGIN))
-                as usize;
+        let label_align_width = usize::from(app_logo_cell.width);
         let padding = label_align_width.saturating_sub(app_name_width);
         let padded = app_name_lines
             .map(|line| {
@@ -158,7 +156,12 @@ mod tests {
 
     use super::*;
 
-    fn render_text(width: u16, global: &[Hotkey]) -> String {
+    fn render_buf(
+        width: u16,
+        summary: &str,
+        global: &[Hotkey],
+        app_name: &str,
+    ) -> Buffer {
         let hotkeys = [
             Hotkey::new('d', "describe"),
             Hotkey::new('l', "logs"),
@@ -168,23 +171,27 @@ mod tests {
             Hotkey::new('D', "delete"),
         ];
         let mut terminal =
-            Terminal::new(TestBackend::new(width, 8)).expect("terminal");
+            Terminal::new(TestBackend::new(width, TOPBAR_HEIGHT))
+                .expect("terminal");
         terminal
             .draw(|f| {
                 f.render_widget(
                     TopBarView {
-                        summary: "Containers: 3",
+                        summary,
                         recent_hotkeys: &[],
                         hotkeys: &hotkeys,
                         global_hotkeys: global,
-                        app_name: "  c8s\n  ___\n",
+                        app_name,
                         build_info: None,
                     },
                     f.area(),
                 );
             })
             .expect("draw");
-        let buf = terminal.backend().buffer();
+        terminal.backend().buffer().clone()
+    }
+
+    fn buf_to_text(buf: &Buffer) -> String {
         (0..buf.area.height)
             .map(|y| {
                 (0..buf.area.width)
@@ -205,7 +212,44 @@ mod tests {
             Hotkey::new('/', "search"),
             Hotkey::new('q', "clear filter"),
         ];
-        let text = render_text(120, &global);
+        let buf = render_buf(120, "Containers: 3", &global, "  c8s\n  ___\n");
+        let text = buf_to_text(&buf);
         assert!(text.contains("clear filter"), "{text}");
+    }
+
+    #[test]
+    fn top_bar_has_horizontal_padding_and_full_six_line_logo() {
+        let logo = "_________________\n\
+                    \\______ \\______  \\______\n\
+                     |     __/  /    /  ___/\n\
+                     |    |    /    /\\___  \\\n\
+                     |____|   /____//____  /\n\
+                                         \\/";
+        let buf = render_buf(120, "Containers: 3", &[], logo);
+        let text = buf_to_text(&buf);
+
+        // Leftmost and rightmost columns are blank padding across all rows.
+        for y in 0..buf.area.height {
+            assert_eq!(buf[(0, y)].symbol(), " ", "left padding at y={y}");
+            assert_eq!(
+                buf[(buf.area.width - 1, y)].symbol(),
+                " ",
+                "right padding at y={y}"
+            );
+        }
+
+        // Info stack starts at (x = 1, y = 0) with no top padding.
+        let row0: String =
+            (0..buf.area.width).map(|x| buf[(x, 0)].symbol()).collect();
+        assert!(row0.starts_with(" Containers: 3"), "row0: {row0:?}");
+
+        // All 6 lines of the logo render without clipping, ending on the last row.
+        for line in logo.lines() {
+            assert!(text.contains(line), "missing logo line {line:?}\n{text}");
+        }
+        let last_row: String = (0..buf.area.width)
+            .map(|x| buf[(x, TOPBAR_HEIGHT - 1)].symbol())
+            .collect();
+        assert!(last_row.contains(r"\/"), "last_row: {last_row:?}");
     }
 }
