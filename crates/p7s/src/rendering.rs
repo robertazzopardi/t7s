@@ -1,7 +1,11 @@
 use crossterm::event::KeyCode;
 use k9tui::{
     theme,
-    widgets::{hotkey::Hotkey, table::DataTable, top_bar::TopBarView},
+    widgets::{
+        hotkey::Hotkey,
+        table::DataTable,
+        top_bar::{TOPBAR_HEIGHT, TopBarView},
+    },
 };
 use ratatui::{
     Frame,
@@ -19,7 +23,6 @@ use crate::{
     },
 };
 
-const TOPBAR_HEIGHT: u16 = 7;
 const FOOTER_HEIGHT: u16 = 1;
 const SEARCH_BAR_HEIGHT: u16 = 3;
 

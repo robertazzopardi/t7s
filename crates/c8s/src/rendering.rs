@@ -6,7 +6,7 @@ use k9tui::{
         status_line::FOOTER_HEIGHT,
         table::DataTable,
         text_search::filter_and_highlight,
-        top_bar::{TOPBAR_HEIGHT, TopBarView},
+        top_bar::{TOPBAR_CONTENT_HEIGHT, TOPBAR_HEIGHT, TopBarView},
     },
 };
 use ratatui::{
@@ -177,8 +177,7 @@ impl App {
                 }
             }
         }
-        // Top bar keeps its last row as a spacer.
-        lines.truncate(usize::from(TOPBAR_HEIGHT - 1));
+        lines.truncate(usize::from(TOPBAR_CONTENT_HEIGHT));
         lines.join("\n")
     }
 
