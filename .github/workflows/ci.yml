@@ -49,7 +49,7 @@ jobs:
         with:
           components: clippy
       - name: Run clippy action
-        uses: clechasseur/rs-clippy-check@1f566b8b39778a3778838ac8350a1c1effd7b91c # v6.1.2
+        uses: clechasseur/rs-clippy-check@84e5f3ef2abf9165cee0ec59f0776c61137f9cbc # v6.1.3
         with:
           args: --workspace --all-features --all-targets -- -D warnings -W clippy::all -W clippy::pedantic -W clippy::nursery -W clippy::cargo -A clippy::multiple_crate_versions
   doc:
